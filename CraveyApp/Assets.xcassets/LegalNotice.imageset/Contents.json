@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "filename" : "legal_notice.jpg", "idiom" : "universal" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

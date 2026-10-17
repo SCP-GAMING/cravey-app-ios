@@ -1,0 +1,451 @@
+import CraveyCore
+import UIKit
+
+enum PdfDocuments {
+    static let rewriteNote = "Please approve revised scope and update Work order"
+
+    static func writeWorkOrder(draft: JobDraft, folder: URL, logo: UIImage?) throws -> URL {
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_WorkOrder.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "SERVICE REPORT", shortTitle: "Service report", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawKicker("WORK PERFORMED")
+            session.drawWorkTable(draft)
+            session.drawSignature(note: nil, signatureLabel: "Technician signature", date: draft.reportDate)
+        }
+        return dest
+    }
+
+    static func writeRewrite(draft: JobDraft, folder: URL, logo: UIImage?) throws -> URL {
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Rewrite.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Re-write Sheet", shortTitle: "Re-write Sheet", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawKicker("ITEMS TO REWRITE")
+            for (index, item) in draft.rewrites.enumerated() {
+                session.drawRewriteItem(
+                    number: index + 1,
+                    part: item.part,
+                    reason: item.reason,
+                    details: item.details,
+                    showDivider: index != draft.rewrites.count - 1
+                )
+            }
+            session.drawSignature(note: rewriteNote, signatureLabel: "Approved by", date: draft.reportDate)
+        }
+        return dest
+    }
+}
+
+private enum PdfError: LocalizedError {
+    case tooLong
+    var errorDescription: String? {
+        "This PDF would be more than 40 pages. Shorten the notes and try again."
+    }
+}
+
+private final class PdfPainter {
+    let pageWidth: CGFloat = 612
+    let pageHeight: CGFloat = 792
+    let margin: CGFloat = 40
+    let bodyLine: CGFloat = 15
+    let valueLine: CGFloat = 17
+    let minLines = 2
+    let logo: UIImage?
+
+    private var context: UIGraphicsPDFRendererContext?
+    private var pageNumber = 0
+    var y: CGFloat = 0
+    private var overflow = false
+
+    init(logo: UIImage?) { self.logo = logo }
+
+    var bottom: CGFloat { pageHeight - margin - 8 }
+    func contentWidth() -> CGFloat { pageWidth - margin * 2 }
+
+    func render(to dest: URL, draw: (PdfPainter) -> Void) throws {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+        let tmp = dest.deletingLastPathComponent().appendingPathComponent(dest.lastPathComponent + ".tmp")
+        try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try renderer.writePDF(to: tmp) { ctx in
+            context = ctx
+            draw(self)
+            if pageNumber > 0 { drawFooter() }
+        }
+        if overflow {
+            try? FileManager.default.removeItem(at: tmp)
+            throw PdfError.tooLong
+        }
+        if FileManager.default.fileExists(atPath: dest.path) {
+            _ = try FileManager.default.replaceItemAt(dest, withItemAt: tmp)
+        } else {
+            try FileManager.default.moveItem(at: tmp, to: dest)
+        }
+    }
+
+    func newPage() {
+        if pageNumber > 0 { drawFooter() }
+        if pageNumber >= 40 {
+            overflow = true
+            return
+        }
+        context?.beginPage()
+        pageNumber += 1
+        drawWatermark()
+        let first = pageNumber == 1
+        y = drawBannerStored(first: first)
+    }
+
+    func ensure(_ height: CGFloat) {
+        if context == nil || y + height > bottom { newPage() }
+    }
+
+    private func drawBannerStored(first: Bool) -> CGFloat {
+        // The banner is drawn by the caller on the first line of each page via the closure set below.
+        bannerHook?(first) ?? margin
+    }
+
+    var bannerHook: ((Bool) -> CGFloat)?
+
+    func drawBanner(title: String, shortTitle: String, draft: JobDraft, firstPage: Bool) {
+        bannerHook = { [weak self] first in
+            guard let self else { return 40 }
+            return self.paintBanner(title: title, shortTitle: shortTitle, draft: draft, firstPage: first)
+        }
+        if firstPage, pageNumber == 1 {
+            y = paintBanner(title: title, shortTitle: shortTitle, draft: draft, firstPage: true)
+        }
+    }
+
+    private func paintBanner(title: String, shortTitle: String, draft: JobDraft, firstPage: Bool) -> CGFloat {
+        let workOrder = draft.workOrder.isEmpty ? draft.folderName : draft.workOrder
+        if !firstPage {
+            fill(CGRect(x: 0, y: 0, width: pageWidth, height: 44), color: navy)
+            fill(CGRect(x: 0, y: 44, width: pageWidth, height: 4), color: rust)
+            let textLeft = drawHeaderMark(bannerBottom: 48, logoHeight: 32)
+            let who = [draft.customerName, draft.cityState].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: " · ")
+            let line = [workOrder, shortTitle, who].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+            let fitted = TextLayout.ellipsize(line, maxWidth: pageWidth - margin - textLeft) { measure($0, font: continuedFont) }
+            draw(fitted, x: textLeft, baseline: 28, font: continuedFont, color: .white)
+            return 64
+        }
+        fill(CGRect(x: 0, y: 0, width: pageWidth, height: 78), color: navy)
+        fill(CGRect(x: 0, y: 78, width: pageWidth, height: 4), color: rust)
+        let textLeft = drawHeaderMark(bannerBottom: 82, logoHeight: 58)
+        let right = pageWidth - margin
+        let orderLabel = "WORK ORDER"
+        let labelWidth = measure(orderLabel, font: continuedFont)
+        let wo = TextLayout.ellipsize(workOrder, maxWidth: 200) { measure($0, font: workOrderFont) }
+        let woWidth = measure(wo, font: workOrderFont)
+        let clusterLeft = right - (labelWidth + 8 + woWidth)
+        let titleMax = max(48, clusterLeft - textLeft - 12)
+        let fittedTitle = TextLayout.ellipsize(title, maxWidth: titleMax) { measure($0, font: titleFont) }
+        draw(fittedTitle, x: textLeft, baseline: 36, font: titleFont, color: .white)
+        draw(orderLabel, x: clusterLeft, baseline: 38, font: continuedFont, color: .white)
+        draw(wo, x: clusterLeft + labelWidth + 8, baseline: 38, font: workOrderFont, color: .white)
+        if !draft.reportDate.isEmpty {
+            let date = TextLayout.ellipsize(draft.reportDate, maxWidth: 200) { measure($0, font: dateFont) }
+            let dateWidth = measure(date, font: dateFont)
+            draw(date, x: right - dateWidth, baseline: 60, font: dateFont, color: dateColor)
+        }
+        return 98
+    }
+
+    private func drawHeaderMark(bannerBottom: CGFloat, logoHeight: CGFloat) -> CGFloat {
+        guard let logo, logo.size.height > 0 else { return margin }
+        let logoWidth = logoHeight * logo.size.width / logo.size.height
+        let plateRight = 10 + logoWidth + 12
+        fill(CGRect(x: 0, y: 0, width: plateRight, height: bannerBottom), color: .white)
+        logo.draw(in: CGRect(x: 10, y: (bannerBottom - logoHeight) / 2, width: logoWidth, height: logoHeight))
+        return plateRight + 14
+    }
+
+    func drawInfoGrid(_ draft: JobDraft) {
+        let rows = [
+            ("City & state", draft.cityState),
+            ("Customer", draft.customerName),
+            ("Technician 1", draft.technician1),
+            ("Technician 2", draft.technician2),
+        ]
+        let labelWidth: CGFloat = 118
+        let valueWidth = contentWidth() - labelWidth - 16
+        let heights: [CGFloat] = rows.map { _, value in
+            let lines = value.trimmingCharacters(in: .whitespaces).isEmpty
+                ? 1
+                : TextLayout.fieldLineCount(value, maxWidth: valueWidth, minLines: 1) { measure($0, font: valueFont) }
+            return max(26, CGFloat(lines) * valueLine + 8)
+        }
+        let height = heights.reduce(0, +) + 8
+        ensure(height)
+        let top = y
+        let left = margin
+        let right = pageWidth - margin
+        fill(CGRect(x: left, y: top, width: right - left, height: height), color: card)
+        stroke(CGRect(x: left, y: top, width: right - left, height: height), color: line)
+        var rowY = top + 4
+        for (index, row) in rows.enumerated() {
+            let rowHeight = heights[index]
+            let baseline = rowY + 16
+            draw(row.0, x: left + 10, baseline: baseline, font: labelFont, color: muted)
+            let valueX = left + labelWidth
+            if row.1.trimmingCharacters(in: .whitespaces).isEmpty {
+                rule(from: CGPoint(x: valueX, y: baseline + 3), to: CGPoint(x: valueX + 180, y: baseline + 3))
+            } else {
+                let lines = TextLayout.wrap(row.1, maxWidth: valueWidth) { measure($0, font: valueFont) }
+                var lineY = baseline
+                for line in lines {
+                    draw(line, x: valueX, baseline: lineY, font: valueFont, color: ink)
+                    lineY += valueLine
+                }
+            }
+            rowY += rowHeight
+            if index < rows.count - 1 {
+                rule(from: CGPoint(x: left, y: rowY), to: CGPoint(x: right, y: rowY), color: line)
+            }
+        }
+        y = top + height + 16
+    }
+
+    func drawKicker(_ text: String) {
+        ensure(22)
+        draw(text, x: margin, baseline: y + 11, font: kickerFont, color: rust, kern: 0.8)
+        y += 18
+    }
+
+    func drawWorkTable(_ draft: JobDraft) {
+        let left = margin
+        let width = contentWidth()
+        let columns = [width * 0.40, width * 0.30, width * 0.30]
+        drawTableHeader(left: left, columns: columns)
+        for (index, problem) in draft.problems.enumerated() {
+            let texts = [problem.complaint, problem.notes, problem.solution]
+            let wrapped = zip(texts, columns).map { text, column in
+                text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? []
+                    : TextLayout.wrap(text, maxWidth: column - 12) { measure($0, font: bodyFont) }
+            }
+            let total = texts.indices.map { column in
+                TextLayout.fieldLineCount(texts[column], maxWidth: columns[column] - 12, minLines: minLines) {
+                    measure($0, font: bodyFont)
+                }
+            }.max() ?? minLines
+            drawRow(left: left, columns: columns, wrapped: wrapped, totalLines: total, shaded: index % 2 == 1)
+        }
+    }
+
+    func drawRewriteItem(number: Int, part: String, reason: String, details: String, showDivider: Bool) {
+        ensure(48)
+        fill(CGRect(x: margin, y: y + 2, width: 4, height: 14), color: rust)
+        draw("Item \(number)", x: margin + 12, baseline: y + 14, font: valueFont, color: ink)
+        y += 24
+        drawField("PART/MATERIAL", part)
+        drawField("ISSUE/PROBLEM", reason)
+        drawField("DETAILS/MEASUREMENTS/NOTES", details)
+        y += 8
+        if showDivider, y + 8 < bottom {
+            rule(from: CGPoint(x: margin, y: y), to: CGPoint(x: pageWidth - margin, y: y), color: line)
+            y += 14
+        }
+    }
+
+    func drawSignature(note: String?, signatureLabel: String, date: String) {
+        let noteLines = note.map { TextLayout.wrap($0, maxWidth: contentWidth()) { measure($0, font: bodyFont) } } ?? []
+        let block = 36 + CGFloat(noteLines.count) * bodyLine + 56
+        if y + block + 12 > bottom {
+            newPage()
+            if pageNumber > 1 { y = max(y, pageHeight * 0.46) }
+        } else {
+            y += 12
+        }
+        let left = margin
+        rule(from: CGPoint(x: left, y: y), to: CGPoint(x: pageWidth - margin, y: y), color: line)
+        y += 22
+        for line in noteLines {
+            draw(line, x: left, baseline: y, font: bodyFont, color: ink)
+            y += bodyLine
+        }
+        if !noteLines.isEmpty { y += 16 }
+        draw(signatureLabel, x: left, baseline: y, font: labelFont, color: muted)
+        y += 28
+        let lineY = y
+        inkLine(from: CGPoint(x: left, y: lineY), to: CGPoint(x: left + 230, y: lineY))
+        let dateLabel = date.isEmpty ? "Date" : "Date  \(date)"
+        let dateText = TextLayout.ellipsize(dateLabel, maxWidth: max(80, pageWidth - margin - (left + 260))) {
+            measure($0, font: bodyFont)
+        }
+        draw(dateText, x: left + 260, baseline: lineY - 3, font: bodyFont, color: ink)
+        if date.isEmpty {
+            inkLine(from: CGPoint(x: left + 292, y: lineY), to: CGPoint(x: left + 430, y: lineY))
+        }
+        y = lineY + 18
+    }
+
+    private func drawField(_ label: String, _ text: String) {
+        let width = contentWidth()
+        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? []
+            : TextLayout.wrap(text, maxWidth: width) { measure($0, font: valueFont) }
+        let total = TextLayout.fieldLineCount(text, maxWidth: width, minLines: minLines) { measure($0, font: valueFont) }
+        ensure(16 + valueLine)
+        draw(label, x: margin, baseline: y + 11, font: labelFont, color: muted)
+        y += 16
+        var drawn = 0
+        while drawn < total {
+            if y + valueLine > bottom { newPage() }
+            let room = max(1, Int((bottom - y) / valueLine))
+            let take = min(room, total - drawn)
+            var baseline = y + valueFont.pointSize
+            for index in drawn..<(drawn + take) {
+                let line = index < lines.count ? lines[index] : ""
+                if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                    rule(from: CGPoint(x: margin, y: baseline + 2), to: CGPoint(x: pageWidth - margin, y: baseline + 2))
+                } else {
+                    draw(line, x: margin, baseline: baseline, font: valueFont, color: ink)
+                }
+                baseline += valueLine
+            }
+            y += CGFloat(take) * valueLine
+            drawn += take
+        }
+        y += 8
+    }
+
+    private func drawTableHeader(left: CGFloat, columns: [CGFloat]) {
+        let height: CGFloat = 22
+        ensure(height + bodyLine)
+        let top = y
+        let right = left + columns.reduce(0, +)
+        fill(CGRect(x: left, y: top, width: right - left, height: height), color: navy)
+        let labels = ["COMPLAINT / PROBLEM", "NOTES", "SOLUTION"]
+        var x = left
+        for (index, label) in labels.enumerated() {
+            let fitted = TextLayout.ellipsize(label, maxWidth: columns[index] - 10) { measure($0, font: tableHeaderFont) }
+            draw(fitted, x: x + 6, baseline: top + 15, font: tableHeaderFont, color: .white, kern: 0.3)
+            x += columns[index]
+        }
+        y = top + height
+    }
+
+    private func drawRow(left: CGFloat, columns: [CGFloat], wrapped: [[String]], totalLines: Int, shaded: Bool) {
+        var drawn = 0
+        while drawn < totalLines {
+            if y + 8 + bodyLine > bottom {
+                newPage()
+                drawTableHeader(left: left, columns: columns)
+            }
+            let room = max(1, Int((bottom - y - 8) / bodyLine))
+            let take = min(room, totalLines - drawn)
+            let rowHeight = CGFloat(take) * bodyLine + 8
+            let top = y
+            let right = left + columns.reduce(0, +)
+            if shaded {
+                fill(CGRect(x: left, y: top, width: right - left, height: rowHeight), color: band)
+            }
+            var x = left
+            for (index, lines) in wrapped.enumerated() {
+                var baseline = top + 4 + bodyFont.ascender
+                for lineIndex in drawn..<(drawn + take) {
+                    let line = lineIndex < lines.count ? lines[lineIndex] : ""
+                    if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                        rule(from: CGPoint(x: x + 6, y: baseline + 2), to: CGPoint(x: x + columns[index] - 6, y: baseline + 2))
+                    } else {
+                        draw(line, x: x + 6, baseline: baseline, font: bodyFont, color: ink)
+                    }
+                    baseline += bodyLine
+                }
+                x += columns[index]
+            }
+            stroke(CGRect(x: left, y: top, width: right - left, height: rowHeight), color: line)
+            var divider = left
+            for index in 0..<(columns.count - 1) {
+                divider += columns[index]
+                rule(from: CGPoint(x: divider, y: top), to: CGPoint(x: divider, y: top + rowHeight), color: line)
+            }
+            y = top + rowHeight
+            drawn += take
+        }
+    }
+
+    private func drawWatermark() {
+        guard let logo, logo.size.width > 0 else { return }
+        let targetWidth = pageWidth * 0.62
+        let targetHeight = targetWidth * logo.size.height / logo.size.width
+        let rect = CGRect(
+            x: (pageWidth - targetWidth) / 2,
+            y: (pageHeight - targetHeight) / 2 + pageHeight * 0.04,
+            width: targetWidth,
+            height: targetHeight
+        )
+        logo.draw(in: rect, blendMode: .normal, alpha: 100.0 / 255.0)
+    }
+
+    private func drawFooter() {
+        let label = "Page \(pageNumber)"
+        let width = measure(label, font: footerFont)
+        draw(label, x: (pageWidth - width) / 2, baseline: pageHeight - 24, font: footerFont, color: muted)
+        draw("The Cravey App", x: margin, baseline: pageHeight - 24, font: footerFont, color: muted)
+    }
+
+    private func draw(_ text: String, x: CGFloat, baseline: CGFloat, font: UIFont, color: UIColor, kern: CGFloat = 0) {
+        let top = baseline - font.ascender
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        if kern != 0 { attributes[.kern] = kern }
+        (text as NSString).draw(at: CGPoint(x: x, y: top), withAttributes: attributes)
+    }
+
+    private func measure(_ text: String, font: UIFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    private func fill(_ rect: CGRect, color: UIColor) {
+        color.setFill()
+        UIRectFill(rect)
+    }
+
+    private func stroke(_ rect: CGRect, color: UIColor) {
+        color.setStroke()
+        let path = UIBezierPath(rect: rect)
+        path.lineWidth = 0.9
+        path.stroke()
+    }
+
+    private func rule(from start: CGPoint, to end: CGPoint, color: UIColor = UIColor(red: 176 / 255, green: 168 / 255, blue: 154 / 255, alpha: 1)) {
+        color.setStroke()
+        let path = UIBezierPath()
+        path.move(to: start)
+        path.addLine(to: end)
+        path.lineWidth = 0.7
+        path.stroke()
+    }
+
+    private func inkLine(from start: CGPoint, to end: CGPoint) {
+        ink.setStroke()
+        let path = UIBezierPath()
+        path.move(to: start)
+        path.addLine(to: end)
+        path.lineWidth = 1
+        path.stroke()
+    }
+
+    private let navy = UIColor(red: 31 / 255, green: 58 / 255, blue: 77 / 255, alpha: 1)
+    private let rust = UIColor(red: 110 / 255, green: 46 / 255, blue: 28 / 255, alpha: 1)
+    private let ink = UIColor(red: 28 / 255, green: 25 / 255, blue: 21 / 255, alpha: 1)
+    private let muted = UIColor(red: 90 / 255, green: 84 / 255, blue: 74 / 255, alpha: 1)
+    private let line = UIColor(red: 196 / 255, green: 188 / 255, blue: 174 / 255, alpha: 1)
+    private let band = UIColor(red: 244 / 255, green: 240 / 255, blue: 232 / 255, alpha: 1)
+    private let card = UIColor(red: 255 / 255, green: 252 / 255, blue: 248 / 255, alpha: 1)
+    private let dateColor = UIColor(red: 232 / 255, green: 224 / 255, blue: 214 / 255, alpha: 1)
+
+    private var titleFont: UIFont { .boldSystemFont(ofSize: 18) }
+    private var workOrderFont: UIFont { .boldSystemFont(ofSize: 16) }
+    private var dateFont: UIFont { .systemFont(ofSize: 10) }
+    private var continuedFont: UIFont { .boldSystemFont(ofSize: 12) }
+    private var kickerFont: UIFont { .boldSystemFont(ofSize: 9) }
+    private var labelFont: UIFont { .boldSystemFont(ofSize: 9) }
+    private var bodyFont: UIFont { .systemFont(ofSize: 11) }
+    private var valueFont: UIFont { .systemFont(ofSize: 12) }
+    private var tableHeaderFont: UIFont { .boldSystemFont(ofSize: 8.5) }
+    private var footerFont: UIFont { .systemFont(ofSize: 8) }
+}

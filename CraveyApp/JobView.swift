@@ -14,9 +14,14 @@ struct JobView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 details
+                SectionTitle(text: "Checklist")
+                MutedText(text: checklistProgress(model.checklist))
+                FieldButton(title: "Checklist", enabled: model.busy == nil, action: model.openChecklist)
+                FieldButton(title: "Materials", enabled: model.busy == nil, action: model.openMaterials)
+                MutedText(text: materialsProgress(model.materials))
                 SectionTitle(text: "Photos and videos")
-                MutedText(text: "Photos and videos are compressed as they are saved. The originals in your library stay as they are.")
-                MutedText(text: "Check files to share them. Sharing sends a copy and leaves the file in this job.")
+                MutedText(text: "Photos and videos are compressed as they are saved. Videos in this job are named with _compressed. The originals in your library stay as they are.")
+                MutedText(text: "Check files to share or delete them. Delete removes the copy in this job. The original on this iPhone stays.")
                 PhotosPicker(selection: $photoItems, maxSelectionCount: 20, matching: .images) {
                     label("Add photos")
                 }
@@ -34,7 +39,11 @@ struct JobView: View {
                 mediaList(title: "Photos", empty: "No photos saved into this job yet.", kind: .photo)
                 mediaList(title: "Videos", empty: "No videos saved into this job yet.", kind: .video)
                 SectionTitle(text: "Paperwork")
-                MutedText(text: "City, customer, technicians, and the date above are printed on both PDFs.")
+                MutedText(text: "City, customer, technicians, and the date above are printed on the PDFs.")
+                FieldButton(title: "Signatures", enabled: model.busy == nil, action: model.openSignatures)
+                if model.signaturesSaved {
+                    MutedText(text: "Client and technician signatures are saved in this job, including a signatures PDF. Save the work order or rewrite again to print them there too.")
+                }
                 FieldButton(title: "Work order PDF", enabled: model.busy == nil, action: model.openWorkOrder)
                 FieldButton(title: "Rewrite PDF", prominent: false, rust: true, enabled: model.busy == nil, action: model.openRewrite)
                 mediaList(title: "PDFs", empty: "No PDFs yet. They show up here after you save one.", kind: .pdf)
@@ -65,6 +74,9 @@ struct JobView: View {
             if !model.selected.isEmpty {
                 HStack {
                     Button("Share \(model.selected.count)") { model.shareSelected() }
+                    Spacer()
+                    Button("Delete") { model.askDeleteSelected() }
+                        .foregroundStyle(FieldColor.rust)
                     Spacer()
                     Button("Clear") { model.selected = [] }
                 }

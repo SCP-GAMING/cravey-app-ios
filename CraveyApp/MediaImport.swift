@@ -1,4 +1,6 @@
+import AudioToolbox
 import AVFoundation
+import CoreVideo
 import CraveyCore
 import UIKit
 
@@ -9,7 +11,7 @@ enum MediaError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreadable: return "That photo or video could not be read."
-        case .failed: return "Couldn't compress that file into the job folder."
+        case .failed: return "Couldn't compress that video."
         }
     }
 }
@@ -28,59 +30,297 @@ enum MediaImport {
         return data
     }
 
+    /// Re-encodes every video. Long edge 640, 15 fps, about 975 kbps H.264, AAC about 64 kbps.
     static func compressVideo(
         at source: URL,
         to dest: URL,
         onProgress: @escaping (Double) -> Void
     ) async throws {
         let asset = AVURLAsset(url: source)
-        let bytes = fileSize(source)
-        let longEdge = await displayLongEdge(of: asset)
-        if MediaScale.videoIsAlreadySmall(longEdge: longEdge, sizeBytes: bytes) {
-            if source.standardizedFileURL != dest.standardizedFileURL {
-                try FileManager.default.copyItem(at: source, to: dest)
-            }
-            onProgress(1)
-            return
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw MediaError.unreadable
         }
+        let duration = try await asset.load(.duration)
+        let natural = try await track.load(.naturalSize)
+        let transform = try await track.load(.preferredTransform)
+        let oriented = orientedSize(natural, transform: transform)
+        let fitted = MediaScale.fitLongEdge(
+            width: Int(abs(oriented.width).rounded()),
+            height: Int(abs(oriented.height).rounded()),
+            maxLongEdge: MediaScale.videoLongEdge,
+            evenDimensions: true
+        )
+        let render = CGSize(width: fitted.0, height: fitted.1)
+        let audioTrack = try await asset.loadTracks(withMediaType: .audio).first
         if FileManager.default.fileExists(atPath: dest.path) {
             try FileManager.default.removeItem(at: dest)
         }
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) else {
-            throw MediaError.failed
-        }
-        session.outputURL = dest
-        session.outputFileType = .mp4
-        session.shouldOptimizeForNetworkUse = false
-        let progress = Task {
-            while !Task.isCancelled {
-                let value = Double(session.progress)
-                await MainActor.run { onProgress(value) }
-                try? await Task.sleep(nanoseconds: 400_000_000)
-            }
-        }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            session.exportAsynchronously { continuation.resume() }
-        }
-        progress.cancel()
-        guard session.status == .completed else {
+        let parent = dest.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        do {
+            try await transcode(
+                asset: asset,
+                videoTrack: track,
+                audioTrack: audioTrack,
+                transform: transform,
+                natural: natural,
+                render: render,
+                duration: duration,
+                dest: dest,
+                heAAC: true,
+                onProgress: onProgress
+            )
+        } catch {
             try? FileManager.default.removeItem(at: dest)
-            throw MediaError.failed
+            try await transcode(
+                asset: asset,
+                videoTrack: track,
+                audioTrack: audioTrack,
+                transform: transform,
+                natural: natural,
+                render: render,
+                duration: duration,
+                dest: dest,
+                heAAC: false,
+                onProgress: onProgress
+            )
         }
         onProgress(1)
     }
 
-    private static func fileSize(_ url: URL) -> Int64 {
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-        return Int64(values?.fileSize ?? 0)
+    private static func transcode(
+        asset: AVURLAsset,
+        videoTrack: AVAssetTrack,
+        audioTrack: AVAssetTrack?,
+        transform: CGAffineTransform,
+        natural: CGSize,
+        render: CGSize,
+        duration: CMTime,
+        dest: URL,
+        heAAC: Bool,
+        onProgress: @escaping (Double) -> Void
+    ) async throws {
+        let reader = try AVAssetReader(asset: asset)
+        let writer = try AVAssetWriter(outputURL: dest, fileType: .mp4)
+        let composition = videoComposition(
+            track: videoTrack,
+            transform: transform,
+            natural: natural,
+            render: render,
+            duration: duration
+        )
+        let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: [videoTrack], videoSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        ])
+        videoOutput.videoComposition = composition
+        videoOutput.alwaysCopiesSampleData = false
+        guard reader.canAdd(videoOutput) else { throw MediaError.failed }
+        reader.add(videoOutput)
+
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(size: render))
+        videoInput.expectsMediaDataInRealTime = false
+        guard writer.canAdd(videoInput) else { throw MediaError.failed }
+        writer.add(videoInput)
+
+        var audioOutput: AVAssetReaderTrackOutput?
+        var audioInput: AVAssetWriterInput?
+        if let audioTrack {
+            guard let writeSettings = audioWriteSettings(heAAC: heAAC) else { throw MediaError.failed }
+            let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: audioReadSettings())
+            output.alwaysCopiesSampleData = false
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: writeSettings)
+            input.expectsMediaDataInRealTime = false
+            if reader.canAdd(output), writer.canAdd(input) {
+                reader.add(output)
+                writer.add(input)
+                audioOutput = output
+                audioInput = input
+            }
+        }
+
+        guard writer.startWriting() else { throw MediaError.failed }
+        guard reader.startReading() else { throw MediaError.failed }
+        writer.startSession(atSourceTime: .zero)
+
+        let videoQueue = DispatchQueue(label: "com.fieldjobkit.video-encode")
+        let audioQueue = DispatchQueue(label: "com.fieldjobkit.audio-encode")
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let gate = ExportGate(continuation: continuation)
+            videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                while videoInput.isReadyForMoreMediaData {
+                        if let sample = videoOutput.copyNextSampleBuffer() {
+                            if !videoInput.append(sample) {
+                                videoInput.markAsFinished()
+                                gate.fail(writer.error ?? MediaError.failed, reader: reader)
+                                return
+                            }
+                        let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                        if duration.seconds > 0 {
+                            let fraction = min(0.99, time / duration.seconds)
+                            DispatchQueue.main.async { onProgress(fraction) }
+                        }
+                    } else {
+                        videoInput.markAsFinished()
+                        gate.videoFinished(writer: writer, reader: reader)
+                        return
+                    }
+                }
+            }
+            if let audioInput, let audioOutput {
+                audioInput.requestMediaDataWhenReady(on: audioQueue) {
+                    while audioInput.isReadyForMoreMediaData {
+                        if let sample = audioOutput.copyNextSampleBuffer() {
+                            if !audioInput.append(sample) {
+                                audioInput.markAsFinished()
+                                gate.fail(writer.error ?? MediaError.failed, reader: reader)
+                                return
+                            }
+                        } else {
+                            audioInput.markAsFinished()
+                            gate.audioFinished(writer: writer, reader: reader)
+                            return
+                        }
+                    }
+                }
+            } else {
+                gate.audioFinished(writer: writer, reader: reader)
+            }
+        }
     }
 
-    private static func displayLongEdge(of asset: AVURLAsset) async -> Int {
-        guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return 0 }
-        guard let size = try? await track.load(.naturalSize),
-              let transform = try? await track.load(.preferredTransform) else { return 0 }
-        let box = CGRect(origin: .zero, size: size).applying(transform)
-        return Int(max(abs(box.width), abs(box.height)).rounded())
+    private static func videoSettings(size: CGSize) -> [String: Any] {
+        [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: Int(size.width),
+            AVVideoHeightKey: Int(size.height),
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: MediaScale.videoBitrate,
+                AVVideoExpectedSourceFrameRateKey: MediaScale.videoFrameRate,
+                AVVideoMaxKeyFrameIntervalKey: MediaScale.videoFrameRate,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoAllowFrameReorderingKey: false,
+            ],
+        ]
+    }
+
+    private static func audioReadSettings() -> [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleavedKey: false,
+            AVSampleRateKey: MediaScale.audioSampleRate,
+            AVNumberOfChannelsKey: MediaScale.audioChannelCount,
+        ]
+    }
+
+    /// HE-AAC is used only when the format itself is valid. A bad settings
+    /// dictionary makes `AVAssetWriterInput` raise instead of throwing.
+    private static func audioWriteSettings(heAAC: Bool) -> [String: Any]? {
+        let format: AudioFormatID = heAAC ? kAudioFormatMPEG4AAC_HE : kAudioFormatMPEG4AAC
+        let described: [String: Any] = [
+            AVFormatIDKey: format,
+            AVSampleRateKey: MediaScale.audioSampleRate,
+            AVNumberOfChannelsKey: MediaScale.audioChannelCount,
+        ]
+        guard AVAudioFormat(settings: described) != nil else { return nil }
+        return described.merging([AVEncoderBitRateKey: MediaScale.audioBitrate]) { _, new in new }
+    }
+
+    private static func videoComposition(
+        track: AVAssetTrack,
+        transform: CGAffineTransform,
+        natural: CGSize,
+        render: CGSize,
+        duration: CMTime
+    ) -> AVMutableVideoComposition {
+        let composition = AVMutableVideoComposition()
+        composition.renderSize = render
+        composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(MediaScale.videoFrameRate))
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        layer.setTransform(fitTransform(natural: natural, preferred: transform, render: render), at: .zero)
+        instruction.layerInstructions = [layer]
+        composition.instructions = [instruction]
+        return composition
+    }
+
+    private static func fitTransform(natural: CGSize, preferred: CGAffineTransform, render: CGSize) -> CGAffineTransform {
+        let rect = CGRect(origin: .zero, size: natural).applying(preferred)
+        let oriented = CGSize(width: abs(rect.width), height: abs(rect.height))
+        var result = preferred.concatenating(CGAffineTransform(translationX: -rect.origin.x, y: -rect.origin.y))
+        let scale = min(render.width / max(oriented.width, 1), render.height / max(oriented.height, 1))
+        result = result.concatenating(CGAffineTransform(scaleX: scale, y: scale))
+        let fitted = CGSize(width: oriented.width * scale, height: oriented.height * scale)
+        result = result.concatenating(CGAffineTransform(
+            translationX: (render.width - fitted.width) / 2,
+            translationY: (render.height - fitted.height) / 2
+        ))
+        return result
+    }
+
+    private static func orientedSize(_ natural: CGSize, transform: CGAffineTransform) -> CGSize {
+        let box = CGRect(origin: .zero, size: natural).applying(transform)
+        return CGSize(width: abs(box.width), height: abs(box.height))
+    }
+}
+
+private final class ExportGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var videoDone = false
+    private var audioDone = false
+    private var finished = false
+
+    init(continuation: CheckedContinuation<Void, Error>) {
+        self.continuation = continuation
+    }
+
+    func videoFinished(writer: AVAssetWriter, reader: AVAssetReader) {
+        lock.lock()
+        videoDone = true
+        lock.unlock()
+        complete(writer: writer, reader: reader)
+    }
+
+    func audioFinished(writer: AVAssetWriter, reader: AVAssetReader) {
+        lock.lock()
+        audioDone = true
+        lock.unlock()
+        complete(writer: writer, reader: reader)
+    }
+
+    func fail(_ error: Error, reader: AVAssetReader) {
+        reader.cancelReading()
+        lock.lock()
+        let continuation = continuation
+        self.continuation = nil
+        finished = true
+        lock.unlock()
+        continuation?.resume(throwing: error)
+    }
+
+    private func complete(writer: AVAssetWriter, reader: AVAssetReader) {
+        lock.lock()
+        let ready = videoDone && audioDone && !finished
+        if ready { finished = true }
+        let continuation = ready ? continuation : nil
+        if ready { self.continuation = nil }
+        lock.unlock()
+        guard let continuation else { return }
+        if reader.status == .failed {
+            continuation.resume(throwing: reader.error ?? MediaError.failed)
+            return
+        }
+        writer.finishWriting {
+            if writer.status == .completed {
+                continuation.resume()
+            } else {
+                continuation.resume(throwing: writer.error ?? MediaError.failed)
+            }
+        }
     }
 }
 

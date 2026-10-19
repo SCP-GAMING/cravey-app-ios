@@ -2,12 +2,16 @@ import Foundation
 
 public enum MediaScale {
     public static let photoLongEdge = 1920
-    public static let videoLongEdge = 1280
+    public static let videoLongEdge = 640
     public static let photoJPEGQuality = 83
     public static let photoMinJPEGQuality = 60
     public static let photoMaxBytes = 2 * 1024 * 1024
-    public static let videoBitrate = 3_500_000
-    public static let videoAlreadySmallBytes: Int64 = 12 * 1024 * 1024
+    /// About 975 kbps. With the audio target, a clip lands near 1 Mbps.
+    public static let videoBitrate = 975_000
+    public static let videoFrameRate = 15
+    public static let audioBitrate = 64_000
+    public static let audioSampleRate = 48_000
+    public static let audioChannelCount = 2
 
     public static func fitLongEdge(
         width: Int,
@@ -25,10 +29,6 @@ public enum MediaScale {
             targetHeight = even(targetHeight)
         }
         return (targetWidth, targetHeight)
-    }
-
-    public static func videoIsAlreadySmall(longEdge: Int, sizeBytes: Int64) -> Bool {
-        (1...videoLongEdge).contains(longEdge) && (1...videoAlreadySmallBytes).contains(sizeBytes)
     }
 
     private static func even(_ value: Int) -> Int {

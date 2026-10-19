@@ -125,7 +125,65 @@ final class LogicTests: XCTestCase {
     func testMediaScale() {
         XCTAssertEqual(MediaScale.fitLongEdge(width: 4000, height: 2000, maxLongEdge: 1920).0, 1920)
         XCTAssertEqual(MediaScale.fitLongEdge(width: 100, height: 50, maxLongEdge: 1920).0, 100)
-        XCTAssertTrue(MediaScale.videoIsAlreadySmall(longEdge: 1280, sizeBytes: 1000))
-        XCTAssertFalse(MediaScale.videoIsAlreadySmall(longEdge: 1920, sizeBytes: 1000))
+        let landscape = MediaScale.fitLongEdge(width: 1920, height: 1080, maxLongEdge: MediaScale.videoLongEdge, evenDimensions: true)
+        XCTAssertEqual(landscape.0, 640)
+        XCTAssertEqual(landscape.1, 360)
+        let portrait = MediaScale.fitLongEdge(width: 1080, height: 1920, maxLongEdge: MediaScale.videoLongEdge, evenDimensions: true)
+        XCTAssertEqual(portrait.0, 360)
+        XCTAssertEqual(portrait.1, 640)
+        let narrow = MediaScale.fitLongEdge(width: 640, height: 1280, maxLongEdge: MediaScale.videoLongEdge, evenDimensions: true)
+        XCTAssertEqual(narrow.0, 320)
+        XCTAssertEqual(narrow.1, 640)
+        XCTAssertEqual(MediaScale.videoBitrate, 975_000)
+        XCTAssertEqual(MediaScale.videoFrameRate, 15)
+        XCTAssertEqual(MediaScale.audioBitrate, 64_000)
+        XCTAssertEqual(compressedVideoStem("VID_1"), "VID_1_compressed")
+        XCTAssertEqual(compressedVideoStem("clip_compressed"), "clip_compressed")
+        XCTAssertEqual(pageNumberLabel(page: 1, total: 3), "Page 1 of 3")
+    }
+
+    func testChecklistAndMaterialsRoundTrip() throws {
+        let items = [
+            ChecklistItem(id: "a", text: "Replace latch", done: true),
+            ChecklistItem(id: "b", text: "Photo the strike", done: false),
+        ]
+        let decoded = try JobCodec.decodeChecklist(JobCodec.encodeChecklist(items))
+        XCTAssertEqual(decoded, items)
+        XCTAssertEqual(checklistProgress(items), "1 of 2 completed")
+        XCTAssertEqual(checklistProgress([]), "No items yet.")
+        let materials = MaterialsFile(
+            items: [MaterialItem(id: "m", text: "Latch", picked: true)],
+            notes: "Bring the old one."
+        )
+        XCTAssertEqual(try JobCodec.decodeMaterials(JobCodec.encodeMaterials(materials)), materials)
+        XCTAssertEqual(materialsProgress(materials), "1 of 1 picked up. Notes saved.")
+        XCTAssertEqual(materialsProgress(MaterialsFile()), "No materials yet.")
+    }
+
+    func testProtectedJobFilesCannotBeDeletedOrRenamed() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = JobStore(root: root)
+        let folder = try store.createJob(folderName: "WO-9")
+        try store.writeChecklist([ChecklistItem(id: "1", text: "Latch", done: true)], to: folder)
+        try store.writeMaterials(MaterialsFile(notes: "Bring the old strike."), to: folder)
+        try store.saveSignatures(client: Data([1, 2, 3]), technician: Data([4, 5, 6]), in: folder)
+        XCTAssertTrue(store.hasSignatures(in: folder))
+        XCTAssertEqual(store.readChecklist(folder: folder).first?.text, "Latch")
+        XCTAssertEqual(store.readMaterials(folder: folder).notes, "Bring the old strike.")
+        let protected = [
+            "job.json", "checklist.json", "materials.json",
+            "client_signature.png", "technician_signature.png", ".nomedia",
+        ]
+        for name in protected {
+            XCTAssertThrowsError(try store.deleteFile(folder.appendingPathComponent(name), in: folder))
+            XCTAssertThrowsError(try store.rename(folder.appendingPathComponent(name), in: folder, to: "renamed.txt"))
+        }
+        let photo = folder.appendingPathComponent("Photos/a.jpg")
+        try Data([1]).write(to: photo)
+        let renamed = try store.rename(photo, in: folder, to: "front")
+        XCTAssertEqual(renamed.lastPathComponent, "front.jpg")
+        try store.deleteFile(renamed, in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: renamed.path))
     }
 }

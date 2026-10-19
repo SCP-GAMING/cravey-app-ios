@@ -17,6 +17,7 @@
 		B10000000000000000000008 /* SystemPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* SystemPickers.swift */; };
 		B10000000000000000000009 /* PdfDocuments.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000009 /* PdfDocuments.swift */; };
 		B1000000000000000000000A /* MediaImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000A /* MediaImport.swift */; };
+		B1000000000000000000000D /* JobLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000D /* JobLists.swift */; };
 		B1000000000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000B /* Assets.xcassets */; };
 		B1000000000000000000000C /* CraveyCore in Frameworks */ = {isa = PBXBuildFile; productRef = D10000000000000000000001 /* CraveyCore */; };
 /* End PBXBuildFile section */
@@ -32,6 +33,7 @@
 		F10000000000000000000008 /* SystemPickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemPickers.swift; sourceTree = "<group>"; };
 		F10000000000000000000009 /* PdfDocuments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfDocuments.swift; sourceTree = "<group>"; };
 		F1000000000000000000000A /* MediaImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaImport.swift; sourceTree = "<group>"; };
+		F1000000000000000000000D /* JobLists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobLists.swift; sourceTree = "<group>"; };
 		F1000000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F1000000000000000000000C /* CraveyApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CraveyApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -69,6 +71,7 @@
 				F10000000000000000000008 /* SystemPickers.swift */,
 				F10000000000000000000009 /* PdfDocuments.swift */,
 				F1000000000000000000000A /* MediaImport.swift */,
+				F1000000000000000000000D /* JobLists.swift */,
 				F1000000000000000000000B /* Assets.xcassets */,
 			);
 			path = CraveyApp;
@@ -162,6 +165,7 @@
 				B10000000000000000000008 /* SystemPickers.swift in Sources */,
 				B10000000000000000000009 /* PdfDocuments.swift in Sources */,
 				B1000000000000000000000A /* MediaImport.swift in Sources */,
+				B1000000000000000000000D /* JobLists.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -205,7 +209,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
@@ -224,7 +228,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.20;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fieldjobkit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -241,7 +245,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 23;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
@@ -260,7 +264,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.11;
+				MARKETING_VERSION = 1.0.20;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fieldjobkit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";

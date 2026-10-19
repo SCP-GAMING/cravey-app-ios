@@ -14,6 +14,9 @@ struct RootView: View {
                         case .job: JobView()
                         case .workOrder: WorkOrderView()
                         case .rewrite: RewriteView()
+                        case .checklist: ChecklistView()
+                        case .materials: MaterialsView()
+                        case .signatures: SignatureView()
                         case .legal: LegalView()
                         }
                     }
@@ -50,12 +53,14 @@ struct RootView: View {
                         .foregroundStyle(.white)
                 }
                 Divider()
-                Text("Cravey Contractors LLC- Revised on 10/17/2026")
-                    .font(.caption2)
-                    .foregroundStyle(FieldColor.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(FieldColor.manila)
+                if !model.hidesCompanyLine {
+                    Text("Cravey Contractors LLC- Revised on 10/17/2026")
+                        .font(.caption2)
+                        .foregroundStyle(FieldColor.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(FieldColor.manila)
+                }
             }
         }
         .tint(FieldColor.navy)
@@ -82,6 +87,14 @@ struct RootView: View {
         .alert("Delete this file?", isPresented: fileDeleteShown) {
             Button("Delete", role: .destructive) { model.confirmDeleteFile() }
             Button("Cancel", role: .cancel) { model.filePendingDelete = nil }
+        } message: {
+            Text("This removes the copy in this job. The original on this iPhone stays.")
+        }
+        .alert("Delete these files?", isPresented: selectedDeleteShown) {
+            Button("Delete", role: .destructive) { model.confirmDeleteSelected() }
+            Button("Cancel", role: .cancel) { model.confirmSelectedDelete = false }
+        } message: {
+            Text("This removes the copies in this job. The originals on this iPhone stay.")
         }
         .alert("Rename file", isPresented: renameShown) {
             TextField("Name", text: $model.renameText)
@@ -106,6 +119,9 @@ struct RootView: View {
     }
     private var fileDeleteShown: Binding<Bool> {
         Binding(get: { model.filePendingDelete != nil }, set: { if !$0 { model.filePendingDelete = nil } })
+    }
+    private var selectedDeleteShown: Binding<Bool> {
+        Binding(get: { model.confirmSelectedDelete }, set: { if !$0 { model.confirmSelectedDelete = false } })
     }
     private var renameShown: Binding<Bool> {
         Binding(get: { model.filePendingRename != nil }, set: { if !$0 { model.filePendingRename = nil } })

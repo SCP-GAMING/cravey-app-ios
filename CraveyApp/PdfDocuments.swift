@@ -12,8 +12,10 @@ enum PdfDocuments {
             session.drawInfoGrid(draft)
             session.drawKicker("WORK PERFORMED")
             session.drawWorkTable(draft)
+            session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
             session.drawSignature(note: nil, signatureLabel: "Technician signature", date: draft.reportDate)
         }
+        try refreshSignatures(draft: draft, folder: folder, logo: logo)
         return dest
     }
 
@@ -33,9 +35,59 @@ enum PdfDocuments {
                     showDivider: index != draft.rewrites.count - 1
                 )
             }
+            session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
             session.drawSignature(note: rewriteNote, signatureLabel: "Approved by", date: draft.reportDate)
         }
+        try refreshSignatures(draft: draft, folder: folder, logo: logo)
         return dest
+    }
+
+    static func writeMaterials(draft: JobDraft, folder: URL, logo: UIImage?, materials: MaterialsFile) throws -> URL {
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Materials.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Materials", shortTitle: "Materials", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawMaterials(materials)
+        }
+        return dest
+    }
+
+    static func writeChecklist(draft: JobDraft, folder: URL, logo: UIImage?, items: [ChecklistItem]) throws -> URL {
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Checklist.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Checklist", shortTitle: "Checklist", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawChecklist(items)
+        }
+        return dest
+    }
+
+    static func writeSignatures(draft: JobDraft, folder: URL, logo: UIImage?) throws -> URL? {
+        let client = clientImage(folder)
+        let technician = technicianImage(folder)
+        guard client != nil || technician != nil else { return nil }
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Signatures.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Signatures", shortTitle: "Signatures", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawCapturedSignatures(client: client, technician: technician)
+        }
+        return dest
+    }
+
+    private static func refreshSignatures(draft: JobDraft, folder: URL, logo: UIImage?) throws {
+        _ = try writeSignatures(draft: draft, folder: folder, logo: logo)
+    }
+
+    private static func clientImage(_ folder: URL) -> UIImage? {
+        UIImage(contentsOfFile: folder.appendingPathComponent(JobStore.clientSignature).path)
+    }
+
+    private static func technicianImage(_ folder: URL) -> UIImage? {
+        UIImage(contentsOfFile: folder.appendingPathComponent(JobStore.technicianSignature).path)
     }
 }
 
@@ -57,6 +109,7 @@ private final class PdfPainter {
 
     private var context: UIGraphicsPDFRendererContext?
     private var pageNumber = 0
+    private var pageTotal = 0
     var y: CGFloat = 0
     private var overflow = false
 
@@ -66,9 +119,14 @@ private final class PdfPainter {
     func contentWidth() -> CGFloat { pageWidth - margin * 2 }
 
     func render(to dest: URL, draw: (PdfPainter) -> Void) throws {
+        pageTotal = 0
+        _ = try pass(draw: draw)
+        if overflow { throw PdfError.tooLong }
+        pageTotal = max(pageNumber, 1)
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
         let tmp = dest.deletingLastPathComponent().appendingPathComponent(dest.lastPathComponent + ".tmp")
         try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        resetPage()
         try renderer.writePDF(to: tmp) { ctx in
             context = ctx
             draw(self)
@@ -79,10 +137,42 @@ private final class PdfPainter {
             throw PdfError.tooLong
         }
         if FileManager.default.fileExists(atPath: dest.path) {
-            _ = try FileManager.default.replaceItemAt(dest, withItemAt: tmp)
+            let newData = try Data(contentsOf: tmp)
+            do {
+                _ = try FileManager.default.replaceItemAt(dest, withItemAt: tmp)
+            } catch {
+                if FileManager.default.fileExists(atPath: dest.path) {
+                    throw error
+                }
+                try newData.write(to: dest)
+                if FileManager.default.fileExists(atPath: tmp.path) {
+                    try? FileManager.default.removeItem(at: tmp)
+                }
+            }
         } else {
             try FileManager.default.moveItem(at: tmp, to: dest)
         }
+    }
+
+    private func pass(draw: (PdfPainter) -> Void) throws -> Int {
+        resetPage()
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
+        let sink = FileManager.default.temporaryDirectory.appendingPathComponent("cravey-pages-\(UUID().uuidString).pdf")
+        try renderer.writePDF(to: sink) { ctx in
+            context = ctx
+            draw(self)
+            if pageNumber > 0 { drawFooter() }
+        }
+        try? FileManager.default.removeItem(at: sink)
+        return pageNumber
+    }
+
+    private func resetPage() {
+        pageNumber = 0
+        y = 0
+        overflow = false
+        bannerHook = nil
+        context = nil
     }
 
     func newPage() {
@@ -381,8 +471,110 @@ private final class PdfPainter {
         logo.draw(in: rect, blendMode: .normal, alpha: 100.0 / 255.0)
     }
 
+    func drawCapturedSignatures(client: UIImage?, technician: UIImage?) {
+        guard client != nil || technician != nil else { return }
+        drawKicker("SIGNATURES")
+        drawSignatureImage("Client signature – Verify work was completed", image: client)
+        drawSignatureImage("Technician signature", image: technician)
+    }
+
+    func drawChecklist(_ items: [ChecklistItem]) {
+        let lines = items.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        drawKicker("CHECKLIST")
+        ensure(22)
+        draw(checklistProgress(lines), x: margin, baseline: y + 14, font: bodyFont, color: ink)
+        y += 26
+        for item in lines {
+            drawCheckedRow(item.text, checked: item.done)
+        }
+    }
+
+    func drawMaterials(_ file: MaterialsFile) {
+        let items = file.items.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        drawKicker("MATERIALS")
+        if items.isEmpty {
+            ensure(20)
+            draw("No materials listed.", x: margin, baseline: y + 14, font: bodyFont, color: ink)
+            y += 24
+        } else {
+            for item in items {
+                drawCheckedRow(item.text, checked: item.picked)
+            }
+            y += 6
+        }
+        drawKicker("SPECIAL NOTES")
+        let notes = file.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let width = contentWidth()
+        let wrapped = notes.isEmpty ? [] : TextLayout.wrap(notes, maxWidth: width) { measure($0, font: valueFont) }
+        let total = TextLayout.fieldLineCount(notes, maxWidth: width, minLines: minLines) { measure($0, font: valueFont) }
+        var drawn = 0
+        while drawn < total {
+            if y + valueLine > bottom { newPage() }
+            let room = max(1, Int((bottom - y) / valueLine))
+            let take = min(room, total - drawn)
+            var baseline = y + valueFont.ascender
+            for index in drawn..<(drawn + take) {
+                let line = index < wrapped.count ? wrapped[index] : ""
+                if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                    rule(from: CGPoint(x: margin, y: baseline + 2), to: CGPoint(x: pageWidth - margin, y: baseline + 2))
+                } else {
+                    draw(line, x: margin, baseline: baseline, font: valueFont, color: ink)
+                }
+                baseline += valueLine
+            }
+            y += CGFloat(take) * valueLine
+            drawn += take
+        }
+        y += 8
+    }
+
+    private func drawSignatureImage(_ label: String, image: UIImage?) {
+        let boxHeight: CGFloat = 108
+        ensure(20 + boxHeight)
+        draw(label, x: margin, baseline: y + 12, font: labelFont, color: muted)
+        y += 18
+        let left = margin
+        let top = y
+        let right = pageWidth - margin
+        fill(CGRect(x: left, y: top, width: right - left, height: boxHeight), color: .white)
+        stroke(CGRect(x: left, y: top, width: right - left, height: boxHeight), color: line)
+        if let image, image.size.width > 0, image.size.height > 0 {
+            let maxW = right - left - 16
+            let maxH = boxHeight - 16
+            let scale = min(maxW / image.size.width, maxH / image.size.height)
+            let width = image.size.width * scale
+            let height = image.size.height * scale
+            let imageLeft = left + (right - left - width) / 2
+            let imageTop = top + (boxHeight - height) / 2
+            image.draw(in: CGRect(x: imageLeft, y: imageTop, width: width, height: height))
+        }
+        y = top + boxHeight + 14
+    }
+
+    private func drawCheckedRow(_ text: String, checked: Bool) {
+        let box: CGFloat = 12
+        let textLeft = margin + box + 8
+        let textWidth = pageWidth - margin - textLeft
+        let lines = TextLayout.wrap(text, maxWidth: textWidth) { measure($0, font: valueFont) }
+        let shown = lines.isEmpty ? [text] : lines
+        let height = max(box + 8, CGFloat(shown.count) * valueLine + 6)
+        ensure(height)
+        let top = y + 2
+        stroke(CGRect(x: margin, y: top, width: box, height: box), color: line)
+        if checked {
+            inkLine(from: CGPoint(x: margin + 2, y: top + 6), to: CGPoint(x: margin + 5, y: top + 10))
+            inkLine(from: CGPoint(x: margin + 5, y: top + 10), to: CGPoint(x: margin + 10, y: top + 3))
+        }
+        var baseline = top + valueFont.ascender
+        for line in shown {
+            draw(line, x: textLeft, baseline: baseline, font: valueFont, color: ink)
+            baseline += valueLine
+        }
+        y += height
+    }
+
     private func drawFooter() {
-        let label = "Page \(pageNumber)"
+        let label = pageNumberLabel(page: pageNumber, total: pageTotal)
         let width = measure(label, font: footerFont)
         draw(label, x: (pageWidth - width) / 2, baseline: pageHeight - 24, font: footerFont, color: muted)
         draw("The Cravey App", x: margin, baseline: pageHeight - 24, font: footerFont, color: muted)

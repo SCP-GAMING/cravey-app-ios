@@ -2,15 +2,18 @@
 
 SwiftUI app that follows the Android app. There is no account, no cloud, and no network call. Jobs stay in the app's Documents folder, which the Files app shows as **On My iPhone → The Cravey App → FieldJobKit**.
 
-`job.json` uses the same field names as the Android app, so a copied job folder can be read by either version.
+`job.json`, `checklist.json`, and `materials.json` use the same field names as the Android app, so a copied job folder can be read by either version.
 
-## Open it
+## Open it in Xcode 16 or newer
 
-On a Mac with Xcode 16 or newer:
+On a Mac:
 
 1. Open `ios/CraveyApp.xcodeproj`.
-2. Select the CraveyApp target and set your Development Team.
-3. Choose an iPhone running iOS 17 or newer, then Run.
+2. Select the **CraveyApp** target, open **Signing & Capabilities**, and set your Development Team. Automatic signing is already on.
+3. Choose an iPhone simulator or an iPhone running iOS 17 or newer.
+4. Press Run.
+
+To put a build on a phone or TestFlight, use **Product → Archive**, then the Organizer. The bundle id is `com.fieldjobkit.app` and the version is 1.0.20 (build 23).
 
 The logic tests do not need a device:
 
@@ -19,17 +22,23 @@ cd ios/CraveyCore
 swift test
 ```
 
+This environment cannot compile the SwiftUI app. Run it from Xcode on a Mac.
+
 ## How the project is split
 
-- `ios/CraveyCore` is a Swift package with the rules that do not need iOS: work-order names, `job.json`, folder layout, search, rename, zip, and the photo and video size limits.
-- `ios/CraveyApp` is the SwiftUI app: screens, camera, Photos picker, share sheet, Files export, speech, and the two PDFs.
+- `ios/CraveyCore` is a Swift package with the rules that do not need iOS: work-order names, `job.json`, checklist and materials files, folder layout, search, rename, zip, page-number text, and the photo and video size limits.
+- `ios/CraveyApp` is the SwiftUI app: screens, camera, Photos picker, share sheet, Files export, on-device Speak, signature pads, and the PDFs.
 
 ## What matches the Android app
 
 - Start a job, search under the Start job button, newest jobs first, and hold a job for 3 seconds to delete it.
 - Start job stays light until a work order number is typed.
 - Photos are JPEG copies at a 1920 long edge, stepping from quality 83 down toward 60 until the file is about 2 MB or smaller.
-- Videos are re-encoded with the system 1280 export. A video that is already that small is copied as-is. The library original is not changed, and a failed compress does not keep the full original.
-- Work order PDF and re-write PDF use the same headings, including Part/Material, Issue/Problem, and Details/Measurements/Notes.
-- Speak uses on-device speech recognition, so it does not need a network.
+- Every video is re-encoded. The long edge is 640 pixels with the aspect ratio kept, at 15 fps, H.264 High at about 975 kbps, and AAC at about 64 kbps, 48 kHz, stereo. HE-AAC is requested first. If that encoder refuses the clip, the app tries AAC-LC. The job file name ends in `_compressed`. The library original is not changed.
+- Work order PDF and re-write PDF use the same headings, including Part/Material, Issue/Problem, and Details/Measurements/Notes. Page numbers read like **Page 1 of 3**.
+- The materials list and special notes are printed only in `{work order}_Materials.pdf`.
+- The checklist is printed only in `{work order}_Checklist.pdf`.
+- Client and technician signatures are drawn on a pad that turns the phone sideways. They are saved as `client_signature.png` and `technician_signature.png`, printed at the end of the work order and rewrite PDFs, and also written to `{work order}_Signatures.pdf`.
+- Speak uses on-device speech recognition.
 - The word legal at the bottom of the home screen opens the yard-sign photo.
+- Share folder zips the job. Checked files can be shared or deleted. Rename keeps the original extension. `job.json`, the checklist, the materials file, and the signature images cannot be deleted from the file list.

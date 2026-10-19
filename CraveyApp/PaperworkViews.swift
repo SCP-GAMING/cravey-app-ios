@@ -129,7 +129,7 @@ private func rowTitle(_ title: String, showRemove: Bool, remove: @escaping () ->
     }
 }
 
-private struct GrowingField: View {
+struct GrowingField: View {
     let label: String
     @Binding var text: String
     @StateObject private var speech = SpeechSession()

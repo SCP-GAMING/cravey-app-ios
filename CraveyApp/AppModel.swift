@@ -19,11 +19,20 @@ final class AppModel: ObservableObject {
     @Published var renameText = ""
     @Published var sharePayload: SharePayload?
     @Published var previewURL: URL?
+    @Published var checklist: [ChecklistItem] = []
+    @Published var materials = MaterialsFile()
+    @Published var signaturesSaved = false
+    @Published var hidesCompanyLine = false
+    @Published var confirmSelectedDelete = false
 
     let store: JobStore
     private var folder: URL?
     private var saveTask: Task<Void, Never>?
+    private var checklistTask: Task<Void, Never>?
+    private var materialsTask: Task<Void, Never>?
     private var saveToken = 0
+    private var checklistToken = 0
+    private var materialsToken = 0
     private let defaults: UserDefaults
 
     init(store: JobStore? = nil, defaults: UserDefaults = .standard) {
@@ -80,6 +89,9 @@ final class AppModel: ObservableObject {
 
     func openWorkOrder() { path.append(Route.workOrder) }
     func openRewrite() { path.append(Route.rewrite) }
+    func openChecklist() { path.append(Route.checklist) }
+    func openMaterials() { path.append(Route.materials) }
+    func openSignatures() { path.append(Route.signatures) }
     func openLegal() { path.append(Route.legal) }
 
     func updateDraft(_ mutate: (inout JobDraft) -> Void) {
@@ -96,6 +108,114 @@ final class AppModel: ObservableObject {
     func generateRewrite() {
         generate(label: "Creating the rewrite PDF…") { folder, snapshot, logo in
             try PdfDocuments.writeRewrite(draft: snapshot, folder: folder, logo: logo)
+        }
+    }
+
+    func generateChecklist() {
+        generate(label: "Creating the checklist PDF…") { folder, snapshot, logo in
+            let items = self.store.readChecklist(folder: folder)
+            return try PdfDocuments.writeChecklist(draft: snapshot, folder: folder, logo: logo, items: items)
+        }
+    }
+
+    func generateMaterials() {
+        generate(label: "Creating the materials PDF…") { folder, snapshot, logo in
+            let file = self.store.readMaterials(folder: folder)
+            return try PdfDocuments.writeMaterials(draft: snapshot, folder: folder, logo: logo, materials: file)
+        }
+    }
+
+    func addChecklistItem(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        checklist.append(ChecklistItem(id: UUID().uuidString, text: text))
+        scheduleChecklist()
+    }
+
+    func toggleChecklist(_ id: String) {
+        checklist = checklist.map { item in
+            guard item.id == id else { return item }
+            var copy = item
+            copy.done.toggle()
+            return copy
+        }
+        scheduleChecklist()
+    }
+
+    func updateChecklistText(_ id: String, _ text: String) {
+        checklist = checklist.map { item in
+            guard item.id == id else { return item }
+            var copy = item
+            copy.text = text
+            return copy
+        }
+        scheduleChecklist()
+    }
+
+    func removeChecklistItem(_ id: String) {
+        checklist.removeAll { $0.id == id }
+        scheduleChecklist()
+    }
+
+    func addMaterialItem(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        materials.items.append(MaterialItem(id: UUID().uuidString, text: text))
+        scheduleMaterials()
+    }
+
+    func toggleMaterial(_ id: String) {
+        materials.items = materials.items.map { item in
+            guard item.id == id else { return item }
+            var copy = item
+            copy.picked.toggle()
+            return copy
+        }
+        scheduleMaterials()
+    }
+
+    func updateMaterialText(_ id: String, _ text: String) {
+        materials.items = materials.items.map { item in
+            guard item.id == id else { return item }
+            var copy = item
+            copy.text = text
+            return copy
+        }
+        scheduleMaterials()
+    }
+
+    func updateMaterialNotes(_ text: String) {
+        materials.notes = text
+        scheduleMaterials()
+    }
+
+    func removeMaterialItem(_ id: String) {
+        materials.items.removeAll { $0.id == id }
+        scheduleMaterials()
+    }
+
+    func saveSignatures(client: UIImage, technician: UIImage) {
+        guard let folder, busy == nil else { return }
+        flushSave()
+        busy = "Saving signatures…"
+        let snapshot = draft
+        let logo = UIImage(named: "Logo")
+        Task {
+            do {
+                guard let clientData = client.pngData(), let techData = technician.pngData() else {
+                    throw MediaError.failed
+                }
+                try store.saveSignatures(client: clientData, technician: techData, in: folder)
+                _ = try PdfDocuments.writeSignatures(draft: snapshot, folder: folder, logo: logo)
+                signaturesSaved = true
+                reloadMedia()
+                busy = nil
+                notice = "Signatures saved. \(snapshot.folderName)_Signatures.pdf is in this job."
+                if !path.isEmpty { path.removeLast() }
+            } catch {
+                busy = nil
+                alertMessage = error.localizedDescription
+            }
         }
     }
 
@@ -129,7 +249,8 @@ final class AppModel: ObservableObject {
         guard let folder, busy == nil else { return }
         let accessed = source.startAccessingSecurityScopedResource()
         let directory = store.directory(for: .video, in: folder)
-        let dest = store.uniqueFile(in: directory, fileName: "video.mp4")
+        let stamp = videoStamp.string(from: Date())
+        let dest = store.uniqueFile(in: directory, fileName: compressedVideoStem("VID_\(stamp)") + ".mp4")
         busy = "Compressing video…"
         Task {
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
@@ -164,6 +285,36 @@ final class AppModel: ObservableObject {
             notice = "Job deleted."
         } catch {
             alertMessage = error.localizedDescription
+        }
+    }
+
+    func askDeleteSelected() {
+        guard !selected.isEmpty else { return }
+        confirmSelectedDelete = true
+    }
+
+    func confirmDeleteSelected() {
+        guard let folder else { return }
+        confirmSelectedDelete = false
+        let files = media.filter { selected.contains($0.url.path) }
+        var removed = 0
+        var failed = 0
+        for file in files {
+            do {
+                try store.deleteFile(file.url, in: folder)
+                removed += 1
+            } catch {
+                failed += 1
+            }
+        }
+        selected = []
+        reloadMedia()
+        if removed > 0 && failed == 0 {
+            notice = removed == 1 ? "Deleted 1 file from this job." : "Deleted \(removed) files from this job."
+        } else if removed > 0 {
+            alertMessage = "Deleted \(removed) files. \(failed) could not be deleted."
+        } else {
+            alertMessage = "Couldn't delete those files."
         }
     }
 
@@ -233,6 +384,9 @@ final class AppModel: ObservableObject {
         flushSave()
         do {
             draft = try store.read(folder: url)
+            checklist = store.readChecklist(folder: url)
+            materials = store.readMaterials(folder: url)
+            signaturesSaved = store.hasSignatures(in: url)
             folder = url
             defaults.set(url.path, forKey: JobStore.currentJobKey)
             selected = []
@@ -269,12 +423,51 @@ final class AppModel: ObservableObject {
 
     func flushSave() {
         saveTask?.cancel()
+        checklistTask?.cancel()
+        materialsTask?.cancel()
         saveToken += 1
+        checklistToken += 1
+        materialsToken += 1
         guard let folder else { return }
         try? store.write(draft, to: folder)
+        try? store.writeChecklist(checklist, to: folder)
+        try? store.writeMaterials(materials, to: folder)
     }
 
-    private func generate(label: String, write: (URL, JobDraft, UIImage?) throws -> URL) {
+    private func scheduleChecklist() {
+        checklistToken += 1
+        let token = checklistToken
+        let snapshot = checklist
+        let folder = folder
+        checklistTask?.cancel()
+        checklistTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let self, token == self.checklistToken, let folder else { return }
+            try? self.store.writeChecklist(snapshot, to: folder)
+        }
+    }
+
+    private func scheduleMaterials() {
+        materialsToken += 1
+        let token = materialsToken
+        let snapshot = materials
+        let folder = folder
+        materialsTask?.cancel()
+        materialsTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let self, token == self.materialsToken, let folder else { return }
+            try? self.store.writeMaterials(snapshot, to: folder)
+        }
+    }
+
+    private let videoStamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        return formatter
+    }()
+
+    private func generate(label: String, write: @escaping (URL, JobDraft, UIImage?) throws -> URL) {
         guard let folder, busy == nil else { return }
         flushSave()
         busy = label
@@ -299,6 +492,9 @@ enum Route: Hashable {
     case job
     case workOrder
     case rewrite
+    case checklist
+    case materials
+    case signatures
     case legal
 }
 

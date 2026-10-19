@@ -65,6 +65,20 @@ public func renamedFileName(originalName: String, requested: String) -> String? 
     return String(finalStem.prefix(80)) + extensionPart
 }
 
+/// Job-folder name for a compressed video. A stem that is already labeled is left alone.
+public func compressedVideoStem(_ stem: String) -> String {
+    let base = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = base.isEmpty ? "video" : base
+    if trimmed.hasSuffix("_compressed") { return trimmed }
+    return trimmed + "_compressed"
+}
+
+public func pageNumberLabel(page: Int, total: Int) -> String {
+    let current = max(1, page)
+    let pages = max(current, total)
+    return "Page \(current) of \(pages)"
+}
+
 public func matchesWorkOrderQuery(workOrder: String, folderName: String, query: String) -> Bool {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
     if needle.isEmpty { return true }

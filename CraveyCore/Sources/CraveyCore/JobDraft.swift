@@ -108,6 +108,69 @@ public func todayLabel(_ date: Date = Date()) -> String {
     return formatter.string(from: date)
 }
 
+public struct ChecklistItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var text: String
+    public var done: Bool
+
+    public init(id: String = "", text: String = "", done: Bool = false) {
+        self.id = id
+        self.text = text
+        self.done = done
+    }
+}
+
+public struct ChecklistFile: Codable, Equatable, Sendable {
+    public var version: Int
+    public var items: [ChecklistItem]
+
+    public init(version: Int = 1, items: [ChecklistItem] = []) {
+        self.version = version
+        self.items = items
+    }
+}
+
+public struct MaterialItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var text: String
+    public var picked: Bool
+
+    public init(id: String = "", text: String = "", picked: Bool = false) {
+        self.id = id
+        self.text = text
+        self.picked = picked
+    }
+}
+
+public struct MaterialsFile: Codable, Equatable, Sendable {
+    public var version: Int
+    public var items: [MaterialItem]
+    public var notes: String
+
+    public init(version: Int = 1, items: [MaterialItem] = [], notes: String = "") {
+        self.version = version
+        self.items = items
+        self.notes = notes
+    }
+}
+
+public func checklistProgress(_ items: [ChecklistItem]) -> String {
+    if items.isEmpty { return "No items yet." }
+    let done = items.filter(\.done).count
+    return "\(done) of \(items.count) completed"
+}
+
+public func materialsProgress(_ file: MaterialsFile) -> String {
+    if file.items.isEmpty {
+        return file.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "No materials yet."
+            : "Special notes saved."
+    }
+    let picked = file.items.filter(\.picked).count
+    let line = "\(picked) of \(file.items.count) picked up"
+    return file.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? line : "\(line). Notes saved."
+}
+
 public enum JobCodec {
     public static func encode(_ draft: JobDraft) throws -> Data {
         let encoder = JSONEncoder()
@@ -118,5 +181,46 @@ public enum JobCodec {
     public static func decode(_ data: Data) throws -> JobDraft {
         let decoder = JSONDecoder()
         return try decoder.decode(JobDraft.self, from: data).normalized()
+    }
+
+    /// Writes the checklist as it is, including a blank line still being typed.
+    public static func encodeChecklist(_ items: [ChecklistItem]) throws -> Data {
+        try encodeJSON(ChecklistFile(items: items))
+    }
+
+    public static func decodeChecklist(_ data: Data) throws -> [ChecklistItem] {
+        let file = try JSONDecoder().decode(ChecklistFile.self, from: data)
+        return file.items.compactMap { item in
+            let text = item.text
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+            var copy = item
+            if copy.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                copy.id = UUID().uuidString
+            }
+            return copy
+        }
+    }
+
+    public static func encodeMaterials(_ file: MaterialsFile) throws -> Data {
+        try encodeJSON(file)
+    }
+
+    public static func decodeMaterials(_ data: Data) throws -> MaterialsFile {
+        var file = try JSONDecoder().decode(MaterialsFile.self, from: data)
+        file.items = file.items.compactMap { item in
+            if item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+            var copy = item
+            if copy.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                copy.id = UUID().uuidString
+            }
+            return copy
+        }
+        return file
+    }
+
+    private static func encodeJSON<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(value)
     }
 }

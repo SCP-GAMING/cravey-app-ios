@@ -56,6 +56,10 @@ public struct JobStore: Sendable {
     public static let videos = "Videos"
     public static let pdfs = "PDFs"
     public static let jobJSON = "job.json"
+    public static let checklistJSON = "checklist.json"
+    public static let materialsJSON = "materials.json"
+    public static let clientSignature = "client_signature.png"
+    public static let technicianSignature = "technician_signature.png"
     public static let currentJobKey = "current_job_path"
 
     public let root: URL
@@ -119,11 +123,7 @@ public struct JobStore: Sendable {
         let dest = folder.appendingPathComponent(Self.jobJSON)
         let tmp = folder.appendingPathComponent(Self.jobJSON + ".tmp")
         try data.write(to: tmp, options: .atomic)
-        if fileManager.fileExists(atPath: dest.path) {
-            _ = try fileManager.replaceItemAt(dest, withItemAt: tmp)
-        } else {
-            try fileManager.moveItem(at: tmp, to: dest)
-        }
+        try replaceFile(dest, with: tmp)
     }
 
     public func listJobs() -> [JobSummary] {
@@ -136,10 +136,7 @@ public struct JobStore: Sendable {
         for folder in children {
             guard isManagedJobFolder(folder) else { continue }
             let draft = (try? read(folder: folder)) ?? JobDraft(workOrder: folder.lastPathComponent, folderName: folder.lastPathComponent)
-            let json = folder.appendingPathComponent(Self.jobJSON)
-            let updated = (try? json.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-                ?? (try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-                ?? .distantPast
+            let updated = latestActivity(folder)
             jobs.append(JobSummary(
                 folder: folder,
                 workOrder: draft.workOrder.isEmpty ? folder.lastPathComponent : draft.workOrder,
@@ -198,14 +195,43 @@ public struct JobStore: Sendable {
         return directory.appendingPathComponent(safe)
     }
 
+    public func readChecklist(folder: URL) -> [ChecklistItem] {
+        readJSON(folder.appendingPathComponent(Self.checklistJSON), backup: "checklist.json.bak") { data in
+            try JobCodec.decodeChecklist(data)
+        } ?? []
+    }
+
+    public func writeChecklist(_ items: [ChecklistItem], to folder: URL) throws {
+        try writeJSON(try JobCodec.encodeChecklist(items), name: Self.checklistJSON, in: folder)
+    }
+
+    public func readMaterials(folder: URL) -> MaterialsFile {
+        readJSON(folder.appendingPathComponent(Self.materialsJSON), backup: "materials.json.bak") { data in
+            try JobCodec.decodeMaterials(data)
+        } ?? MaterialsFile()
+    }
+
+    public func writeMaterials(_ file: MaterialsFile, to folder: URL) throws {
+        try writeJSON(try JobCodec.encodeMaterials(file), name: Self.materialsJSON, in: folder)
+    }
+
+    public func hasSignatures(in folder: URL) -> Bool {
+        let client = folder.appendingPathComponent(Self.clientSignature)
+        let technician = folder.appendingPathComponent(Self.technicianSignature)
+        return fileManager.fileExists(atPath: client.path) && fileManager.fileExists(atPath: technician.path)
+    }
+
+    public func saveSignatures(client: Data, technician: Data, in folder: URL) throws {
+        try writeData(client, name: Self.clientSignature, in: folder)
+        try writeData(technician, name: Self.technicianSignature, in: folder)
+    }
+
     public func rename(_ file: URL, in folder: URL, to requested: String) throws -> URL {
         let resolvedFile = file.standardizedFileURL.resolvingSymlinksInPath()
         let resolvedFolder = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard resolvedFile.path.hasPrefix(resolvedFolder.path + "/") else { throw JobStoreError.outsideJob }
         let name = resolvedFile.lastPathComponent
-        if name == Self.jobJSON || name == "job.json.bak" || name.hasPrefix(".") {
-            throw JobStoreError.outsideJob
-        }
+        if isProtected(name) { throw JobStoreError.protectedFile }
         guard let newName = renamedFileName(originalName: name, requested: requested) else {
             throw JobStoreError.badName
         }
@@ -223,7 +249,7 @@ public struct JobStore: Sendable {
         let resolvedFolder = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard resolvedFile.path.hasPrefix(resolvedFolder.path + "/") else { throw JobStoreError.outsideJob }
         let name = resolvedFile.lastPathComponent
-        if name == Self.jobJSON || name == ".nomedia" || name == "job.json.bak" { throw JobStoreError.outsideJob }
+        if isProtected(name) { throw JobStoreError.protectedFile }
         try fileManager.removeItem(at: resolvedFile)
     }
 
@@ -232,6 +258,79 @@ public struct JobStore: Sendable {
         case .photo: return folder.appendingPathComponent(Self.photos, isDirectory: true)
         case .video: return folder.appendingPathComponent(Self.videos, isDirectory: true)
         case .pdf: return folder.appendingPathComponent(Self.pdfs, isDirectory: true)
+        }
+    }
+
+    private func isProtected(_ name: String) -> Bool {
+        if name.hasPrefix(".") || name.hasSuffix(".bak") { return true }
+        switch name {
+        case Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.clientSignature, Self.technicianSignature:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func latestActivity(_ folder: URL) -> Date {
+        var latest = Date.distantPast
+        let names = [Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.clientSignature, Self.technicianSignature]
+        for name in names {
+            latest = max(latest, modified(folder.appendingPathComponent(name)))
+        }
+        for name in [Self.photos, Self.videos, Self.pdfs] {
+            latest = max(latest, modified(folder.appendingPathComponent(name)))
+        }
+        latest = max(latest, modified(folder))
+        return latest
+    }
+
+    private func modified(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+
+    private func readJSON<T>(_ url: URL, backup: String, decode: (Data) throws -> T) -> T? {
+        guard fileManager.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) else { return nil }
+        do {
+            return try decode(data)
+        } catch {
+            let copy = url.deletingLastPathComponent().appendingPathComponent(backup)
+            try? fileManager.removeItem(at: copy)
+            try? fileManager.copyItem(at: url, to: copy)
+            return nil
+        }
+    }
+
+    private func writeJSON(_ data: Data, name: String, in folder: URL) throws {
+        try ensureChildren(folder)
+        try writeData(data, name: name, in: folder)
+    }
+
+    private func writeData(_ data: Data, name: String, in folder: URL) throws {
+        let dest = folder.appendingPathComponent(name)
+        let tmp = folder.appendingPathComponent(name + ".tmp")
+        try data.write(to: tmp, options: .atomic)
+        try replaceFile(dest, with: tmp)
+    }
+
+    /// Replaces `dest` with `tmp`. On iOS this is an atomic replace. A broken
+    /// `replaceItemAt` can copy the old bytes onto `tmp`, delete `dest`, and
+    /// then throw, so the new bytes are kept in memory and written back.
+    private func replaceFile(_ dest: URL, with tmp: URL) throws {
+        if !fileManager.fileExists(atPath: dest.path) {
+            try fileManager.moveItem(at: tmp, to: dest)
+            return
+        }
+        let newData = try Data(contentsOf: tmp)
+        do {
+            _ = try fileManager.replaceItemAt(dest, withItemAt: tmp)
+        } catch {
+            if fileManager.fileExists(atPath: dest.path) {
+                throw error
+            }
+            try newData.write(to: dest)
+            if fileManager.fileExists(atPath: tmp.path) {
+                try? fileManager.removeItem(at: tmp)
+            }
         }
     }
 
@@ -272,6 +371,7 @@ public enum JobStoreError: LocalizedError, Equatable {
     case outsideJob
     case badName
     case collision(String)
+    case protectedFile
 
     public var errorDescription: String? {
         switch self {
@@ -280,6 +380,7 @@ public enum JobStoreError: LocalizedError, Equatable {
         case .outsideJob: return "That file is not inside this job."
         case .badName: return "Enter a file name."
         case .collision(let name): return "A file named \(name) is already in this job."
+        case .protectedFile: return "That file stays with the job."
         }
     }
 }

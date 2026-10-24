@@ -1,0 +1,747 @@
+THE CRAVEY APP — ANDROID SUMMARY
+Version 1.14.0 (versionCode 44)
+Package: com.fieldjobkit.app
+Launcher name: The Cravey App
+Install file: dist/FieldJobKit.apk
+
+This file is the full description of the Android app as of this version: what it is, every screen, every button, every file on the phone, every PDF, and what the app refuses to do. An iOS app with the same workflow lives in the ios folder. This summary does not cover iOS. iOS now matches 1.14.0.
+
+Screens, in the order a technician meets them: Home, Settings, Job planner, Mileage log, Add trip, all-jobs Receipts, Legal, a job, Gallery, Checklist, Materials, Receipts, Work order PDF, report-photo picker, Rewrite PDF, Equipment, Signatures, and the Imported archive. Move to another job and Save to phone are sheets on top of the file lists. Import, rename, delete, and PDF saved are dialogs.
+
+The sections below are: what the app is, look and shell, each screen, file rows, move to another job, save to phone, speech, dialogs, where files go, media, importing a zip, PDFs, what the app does not do, and how to build and install.
+
+
+WHAT IT IS
+
+A local field-tech app for Cravey Contractors. A technician types a work order number, and the app creates a real folder on the phone for that job. Photos, videos, receipts, checklists, materials, equipment, signatures, and PDFs live in that folder.
+
+There is no account, no login, and no cloud. Gallery originals are copied and compressed into the job. They are never moved or overwritten. The job planner and the mileage log are the screens that use the network. They may download map tiles, send an address for lookup, and send coordinates for a driving distance. They never upload job.json, photos, videos, PDFs, signatures, technician names, customer names, or the mileage log. Every other screen works with no connection.
+
+Day-route miles and logged road miles come only from a driving route. If that route cannot be fetched and is not already saved on the phone, the app shows "Needs internet" or "Waiting for connection". It does not substitute a straight-line distance. A mileage entry the technician typed by hand is labeled "Entered by hand". The job-to-job checker can still show a labeled straight-line distance when the road lookup fails. The mileage log is a file on this phone (mileage_log.json in the app's private files). It is not stored in a job folder, not in Documents/FieldJobKit, and it is not included in a Share folder zip. The Sunday planner reset does not delete it. Only the technician can delete a trip, and only after confirming.
+
+Navigate, call, and text open another app on the phone. This app does not place the call, send the text, or look up the address itself. The customer phone number is stored in job.json. It is not printed on the work order, rewrite, checklist, materials, equipment, or signatures PDF, and it is not on a camera stamp, a receipt stamp, or the home job card. The weekly schedule PDF does print it, under the customer name and the full address. The street address prints on the shared info block of the job PDFs and on the weekly schedule. It does not print on a stamp or on the home card.
+
+The phone must be Android 8 or newer (minSdk 26). The app is built for Android 15 (compileSdk and targetSdk 35). It is written in Kotlin with Jetpack Compose. Light is the default, because it is easier to read outdoors. Settings can switch the app to dark, or match the phone. The system force-dark setting is off, so Android does not recolor the screens on its own. Dark mode is the app's own theme.
+
+Permissions, and nothing else is requested by this app:
+- CAMERA, optional. The gallery picker works if the phone has no camera. The camera hardware feature is not required.
+- WRITE_EXTERNAL_STORAGE, limited to Android 9 and 10 (maxSdk 29).
+- MANAGE_EXTERNAL_STORAGE, so a job folder can be created in Documents. The usual path is still the one-time FieldJobKit folder grant.
+- INTERNET and ACCESS_NETWORK_STATE, used by the planner and by road miles. No other screen uploads or downloads.
+Location hardware is removed from the manifest. There is no location permission, no CALL_PHONE permission, no READ_MEDIA permission, and no exact-alarm permission. Cleartext traffic is blocked. Requests are HTTPS only.
+
+The app can be opened from the launcher, and it can receive a zip another app views or shares (application/zip or application/x-zip-compressed). The activity is singleTop. Android backup of the app is allowed. A FileProvider (com.fieldjobkit.app.fileprovider) hands zips, photos, videos, and PDFs to the share sheet. It is not exported. The installed APK also carries READ_EXTERNAL_STORAGE limited to Android 10 (maxSdk 29), merged in by the platform tools, and a non-exported receiver permission added by a library. This app does not ask for those at runtime.
+
+LOOK AND SHELL
+
+Colors
+Light is the default. Dark uses the same roles with a darker page.
+- Navy #1F3A4D for the top bar in both themes, with white title text. In light mode it is also the primary button color. Pressed navy is #162B3A. In dark mode the primary button is #7FA8C4 with dark text #0F1E29, and the pressed color is #6893B0.
+- Navy tint #E6EDF2 (light) or #22343F (dark) for selected rows and neutral pills.
+- Rust #6E2E1C (light) or #E0937C (dark) for rewrite, delete, and warning accents. The tint behind warnings is #F5E7E2 (light) or #3A2620 (dark).
+- Page background #F3EFE7 (light) or #14171A (dark).
+- Cards #FFFCF8 (light) or #1E2328 (dark). Dialogs and menus use the same card color in light mode, and #272D33 in dark mode. Hairline is #E2DBCE (light) or #343B42 (dark).
+- Ink #1C1915 (light) or #ECE8E1 (dark) for primary text. Muted ink #5E574D (light) or #A8A196 (dark) for secondary text.
+- Success green #2F6B4A (light) or #6FBF93 (dark) for completed checks and a full progress bar.
+- The signature pad stays white with dark ink in both themes. PDFs stay white pages and do not follow the theme.
+- In dark mode the Cravey watermark sits on a small light rounded plate, and the legal notice image sits on a white card. Status-bar icons stay light because the top bar is navy. Navigation-bar icons follow the page.
+
+Type is Inter (bundled in the app; the platform sans-serif is the fallback if a weight cannot load). Screen titles are 28sp bold. Section titles are 20sp. Card titles are 18sp. Body text is 17sp. Buttons use 16sp semibold and are 56dp tall. The small eyebrow above a screen title is uppercase caption text. Nothing else is forced into all caps.
+
+Every screen except the signature pad has:
+- A navy top bar with rounded bottom corners (24dp), tall enough to clear the status bar. Status-bar icons are light. The eyebrow sits above the title. The title is one line and ends in an ellipsis when it runs long, so it stays clear of the logo. A back chevron shows on every screen except Home. A white Cravey logo sits directly on the navy, with no plate, box, or border. It is the separate file logo_white.png. The watermark and the PDFs still use the original navy logo. The bar logo is 72dp tall, keeps its own shape, and is at most 150dp wide. It is centered in the area below the status bar, with at least 8dp of bar above and below it. With no action icon, its right edge is 20dp from the screen edge. With an action, such as the Settings gear, it sits 8dp to the left of that action.
+- A faint Cravey logo watermark centered behind the content, at 6% opacity in light mode. In dark mode it sits on a smaller light plate so the logo stays visible.
+- A bottom fine-print line, centered, above the system navigation bar: Cravey Contractors LLC- Revised on 10/17/2026
+- Content padded 20dp on the sides. The column maxes out at 720dp so a tablet does not stretch the buttons edge to edge.
+
+The signature screen hides the company footer, uses a shorter top bar, and turns the phone sideways (landscape) so the pad is as large as possible. The logo on that bar is the same white mark at 40dp tall. A pill in that bar reads "Step 1 of 2" then "Step 2 of 2". The pad shows a faint "Sign above" guide and an X. Those marks are not saved into the signature image. Leaving that screen returns the phone to its normal orientation.
+
+A busy overlay (40% scrim, a card, a navy spinner, and a sentence) covers the app while a job opens, a PDF is written, or media is compressed. The back button does nothing during that overlay.
+
+Snacks are short pill messages at the bottom, such as "Address copied." or "Folder path copied." They stay up for about 2.5 seconds and sit above any bottom bar.
+
+Errors use a dialog titled "Couldn't finish that" with an OK button. Dialogs use the same surface, title, and button styles as the rest of the app. The words in them are unchanged.
+
+
+HOME SCREEN
+Top bar eyebrow: The Cravey App
+Top bar title: Jobs
+The Cravey logo sits immediately left of a gear icon (content description "Settings"), with an 8dp gap. The gear opens Settings. Back on that screen returns here.
+
+Top to bottom:
+
+1. Card "Start a job"
+   Muted line: "Enter the work order number. The app creates a folder for the photos, videos, and PDFs."
+   Field "Work order number"
+   Placeholder: WO-12345
+   Keyboard is capitals. The field accepts up to 80 characters.
+   Button "Start job" (navy, with a play icon)
+   Stays inactive until the work order field has text. Tapping it, or pressing Done on the keyboard, opens that job. If the folder already exists, it opens the existing job. Unsafe characters in the number (\ / : * ? " < > |) become underscores. The folder name is capped at 64 characters.
+
+2. Tile "Job planner"
+   Map icon, title "Job planner", subtitle "Map and weekly plan", chevron.
+   Opens the planner. Back on that screen returns here.
+
+3. Tile "Mileage log"
+   Route icon, title "Mileage log", subtitle "Trips and miles", chevron.
+   Opens the mileage log. Back on that screen returns here. The log stays on this phone. It is not kept in a job folder.
+
+4. Tile "Receipts"
+   Receipt icon, title "Receipts", subtitle "Totals and export", chevron.
+   Opens the all-jobs receipt totals. Back on that screen returns here.
+
+5. Tile "Import job"
+   Download icon, title "Import job", subtitle "Open a job zip someone sent you", chevron.
+   Opens the system file picker for a zip (application/zip, application/x-zip-compressed, or application/octet-stream). The same import also runs when another app opens or shares a zip with this app. The open job is not switched until the person chooses Review imported items or Open job.
+
+6. Storage card, only when Documents/FieldJobKit is not available yet.
+   Title: "Choose the FieldJobKit folder"
+   Body: open Documents and choose FieldJobKit. If that folder is not there, choose Documents and the app creates it. A fresh install cannot read job files saved by an earlier install until this is done once.
+   Button: "Choose FieldJobKit folder" (outline)
+   When the folder is already available, the card is replaced by one muted line with a folder icon: "New jobs are saved in Documents/FieldJobKit, where the Files app can open them."
+
+7. Field "Search work orders"
+   Placeholder: "Number, customer, city, address, or job details"
+   A search icon sits at the start of the field. The list updates 150 ms after typing pauses. A "Clear" button appears inside the field when it is not empty.
+   Words are matched ignoring case, extra spaces, and punctuation. Several words must all match, anywhere in the job. A word matches the start or the inside of a saved word, so "refrig" finds "refrigerator". The customer phone matches digits only.
+   The search reads an in-memory index. The job list shows immediately. Work order, customer, and city can be searched before the rest of the index finishes. Typing does not open job files.
+   Indexed text, and nothing else: job.json work order, folder name, customer name, city and state, customer address, customer phone, technician names, date, each problem's complaint, notes, and solution, each rewrite's part, issue, and details, and each report photo's tag and caption; checklist.json item text; materials.json item text and special notes; receipts.json vendor, category, and note. PDFs, photos, videos, and receipt pictures are not indexed.
+   Under the field, a horizontally scrolling chip row: "All (N)", "In progress (N)", "Completed (N)", "Needs return (N)", "Imported (N)". The selected chip uses the primary fill. It combines with the search text. The chip starts on All every time the app starts. A job with no status is counted only in All. Imported shows jobs that still have the Imported pill.
+
+8. Section "On this phone"
+   The hint sits under that heading:
+   Empty phone: "Jobs you start show up here, newest first."
+   No matches: "No jobs match that number."
+   Otherwise: "Newest first. Hold a job for 3 seconds to rename or delete it."
+   Job cards, newest activity first. Each card shows:
+   - Work order number
+   - Customer and city, when those are filled in (the street address and the phone number are not on the card)
+   - File counts as small icon-and-number chips (photo, video, receipt, PDF), or "No files yet" when every count is zero
+   - "Updated today", "Updated yesterday", or "Updated MMM d, yyyy"
+   - A pill "Current job" if it is the open one
+   - A status pill when the job has one: "In progress" (navy tint), "Completed" (success), or "Needs return" (rust tint). Jobs saved before statuses have no pill.
+   - A pill "Imported" (outlined navy, inbox icon, no fill) when the job's Imported archive still has something that can be moved in, and the person has not marked it reviewed. Signatures and the details list do not count. Mark reviewed hides the pill until a later import adds more. The pill goes away when nothing movable is left.
+   - A pill "App storage" if it is not in Documents
+   - Those pills sit together and wrap onto another line when they do not fit
+   - When the search hit is not the work order, customer, or city, a caption under the pills says where it matched, such as "Matched in address", "Matched in phone", "Matched in notes", or "Matched in materials". Notes, materials, checklist, and the other saved text can include a short snippet of about 40 characters with the matched word in bold. The street address and the phone number are never shown. If the snippet would contain either, the caption has no snippet.
+   Tap a card to open the job.
+   Hold a card for 3 seconds. A menu opens:
+   - Rename
+   - Delete job
+
+9. Bottom of the list, small print:
+   "The Cravey App 1.14.0 · Job files stay on this phone. · legal"
+   The word "legal" is tappable and opens the legal page.
+
+Empty list line: "Jobs you start are listed here, including ones from earlier days."
+No search matches: "Nothing in the list matches. Clear the search to see every job."
+A status chip other than All with nothing left to show: "No jobs with that status."
+
+
+SETTINGS
+Top bar eyebrow: The Cravey App
+Top bar title: Settings
+Back returns home.
+
+Three cards:
+
+1. Appearance
+   Helper: "Light is easiest to read outdoors in sunlight."
+   Choices: Light (default), Dark, Match system. The choice applies immediately and is kept on this phone. There is no Save button. Match system follows the phone's dark mode.
+
+2. Technicians
+   Helper: "Saved names fill in Technician 1 and Technician 2 whenever you start a new job."
+   Fields: "My name (Technician 1)" and "Partner name (Technician 2, optional)". One line, 240 characters, line breaks become spaces. Saved about 300 ms after typing stops, and again when leaving the screen.
+   A new job starts with these names. A blank saved name stays blank. Opening an existing job does not change it. Editing the names on a job does not change the saved defaults.
+   "Clear saved names" asks for confirmation, then clears both.
+
+3. Home address
+   Helper: "Saved on this phone. The address is looked up online to place the star on the planner map."
+   One field, "Home address", same 240-character line rules, saved the same way. A clear icon sits in the field when it has text. "Clear home address" clears it. The app does not ask for a location permission. When the field loses focus, or you leave Settings, the saved text is looked up with the same continental-US geocoder as a work order. More than one match opens the same address chooser. Under the field: "Checking...", "Located on the map" in the success color, or "Couldn't locate this address. Check the street, city, and state." in rust with a "Try again" action. Clearing the address clears the point and the star.
+
+These values live in the app's private preferences (theme_mode, tech_name_1, tech_name_2, home_address, home_lat, home_lng, home_geocoded_for, home_geocode_status). home_geocode_status is none, checking, ok, or failed. home_geocoded_for is the exact trimmed address that was looked up. They are not written into job.json, any PDF, any photo stamp, or the Share folder zip. They are separate from the remembered current job. The map and the distances read this through the settings StateFlow.
+
+
+JOB PLANNER
+Top bar eyebrow: The Cravey App
+Top bar title: Planner
+Back returns home.
+
+This is the only place the app uses the internet. Permissions: INTERNET and ACCESS_NETWORK_STATE. No location permission, no background service, and no exact-alarm permission. Requests are HTTPS only. Cleartext is blocked. The three kinds of traffic are map tiles (OpenStreetMap, the tile host lives in one place so it can be swapped later), address lookup, and road-distance lookup. Distance requests send coordinates only. Job files, names, and other job data are never sent. Tiles already viewed are cached in the app cache. A proper user agent is sent (package name and version). Road distance uses OSRM over HTTPS at https://router.project-osrm.org (that base URL is one constant). Driving requests are queued, at most one per second, and retried once. The table endpoint with annotations=distance,duration is used for home-to-every-pin. The route endpoint with overview=false is used for a pair. Meters become miles rounded to 0.1, and seconds become minutes. Miles from home on a pin, and the job-to-job checker, can fall back to a straight-line distance when the road lookup fails. That fallback is always labeled, for example "8.2 mi (straight-line)". A straight-line value is never shown as a driving distance. Day-route miles, the mileage log, and the weekly schedule PDF never use that fallback. If a driving route cannot be fetched and is not already saved, those show "Needs internet" or "Waiting for connection".
+
+Top to bottom:
+
+If no home is set, a dismissible hint sits above the map: "Set your home address in Settings to see it here." with "Open Settings".
+
+1. Map card. The planner is one vertical scroll, in this order: the map, Add a work order, Not assigned yet, Job-to-job distance, and This week. The map scrolls away with the page. Its height is about 45 percent of the screen and stays between 280dp and 420dp. Opening the keyboard does not change that height. A touch that starts on the map pans, pinches, or taps a pin. A touch that starts anywhere else scrolls the page. The map asks the page to leave the gesture alone only while a finger is down, and releases it when the finger lifts, so the page cannot get stuck. Dragging a chip for the distance checker still auto-scrolls. Scrolling the page dismisses the keyboard. When Work order number or Address is focused, that field scrolls fully into view above the keyboard. The card is rounded 18dp with a hairline border. Pinch with two fingers to zoom, drag with one finger to pan. The on-screen +/- buttons are hidden. The view is limited to the continental United States (latitude 24.3 to 49.6, longitude -125.5 to -66.5). You cannot zoom out past the view that shows that whole box, or in past zoom 19. Each time the planner opens from Home, the map starts fitted to Georgia (north 35.0, south 30.3, east -80.8, west -85.7) with about 24dp of padding, without an animation. Expanding the map, rotating the phone, or coming back from a job keeps the view and the scroll position you had. Collapsing the map returns to that same scroll position. A corner button expands the map to fill the screen and hides the page. When a home point exists, a star button under it is "Go to home" and animates to about zoom 12. Tiles stay the normal light map in both app themes. The buttons and cards around the map follow light or dark mode. A small "© OpenStreetMap" line sits on the map.
+
+A gold star (#F2B705) with a 1.5dp dark outline and the label "Home" is drawn above the red pins. It scales from about 6dp across at the farthest zoom to about 20dp at zoom 17. The tap target is 48dp. Tapping it opens the home address on one line, "Center map here", and "Change in Settings".
+
+2. Card "Add a work order"
+   Field "Work order number" (capitals, 80 characters, same unsafe-character handling as Start job).
+   Field "Address" (240 characters, line breaks become spaces).
+   Button "Find and add to map".
+   When the work order matches a job folder that already has a customer address, and the address field is still empty, that address is filled in. Typed text is not overwritten.
+
+3. Privacy line: "Addresses and distances are looked up using online map services. Job files are never uploaded."
+
+4. Card "Not assigned yet (N)" lists pins with no day. That menu says "Plan for:" instead of "Move to". When nothing is waiting it says "Nothing waiting".
+
+5. Card "Job-to-job distance". Helper: "Press and hold a work order, then drag it into Job A and Job B." Two equal slots, side by side, stacked when the card is narrow. An empty slot has a dashed hairline and an 18dp radius. A filled slot uses the navy soft fill, the work order number, the address on two lines, a clear x, and the miles from home. "Swap" sits between the slots. "Clear both" clears them. Slots only remember the jobs for this visit. They are not saved, and they do not move a job between days. The same job in both slots says "Pick two different jobs." and does not make a request. Two different jobs show a large mile value, "about 24 min drive" when it is a road lookup, and "(straight-line)" when it is the fallback. Loading and a retry action sit in that row. While both slots are filled with different jobs, a dashed navy line joins the pins, the distance sits at the middle of the line, and the map fits both pins. Pair results are remembered in memory by the coordinate pair, so swapping or dropping the same pair again does not ask again. Removing a slotted job from the planner clears that slot.
+
+6. Card "This week". Five rows, Monday through Friday. Each row shows the day name, the date ("Oct 26"), and the work order numbers for that day as chips. Chips wrap onto more lines when there are many. An empty day says "Nothing planned". Under the rows, two buttons sit side by side. "Weekly materials PDF" (document icon) opens a dialog titled "Weekly materials". A switch "Only items not picked up yet" is off by default. "Create PDF" and "Cancel" close it. Creating shows the busy overlay "Building weekly materials PDF...". The PDF is written in the app cache as WeeklyMaterials.pdf, replacing the previous one. It is not stored in a job folder and it does not appear on Home. The saved dialog offers "Open PDF", "Share PDF", "Print PDF", and "Done". Share uses the system share sheet. Print uses the system print spooler. "Weekly schedule PDF" (calendar icon, secondary) sits next to it. The busy overlay says "Building weekly schedule PDF...". The file is written in the app cache as WeeklySchedule.pdf, replacing the previous one. It is not stored in a job folder and it does not appear on Home. The same saved dialog offers Open PDF, Share PDF, Print PDF, and Done. The body is "Weekly schedule PDF is ready." Caption under the buttons: "Clears every Sunday at 12:00 AM. Your mileage log is kept."
+   A weekday that has at least one job also shows a line under the chips, such as "3 stops - 42.6 mi round trip". Until a driving route is available the line says "Needs internet". A saved driving route can still be shown with no connection. The line is never a straight-line distance. Without a home address the line says "Set home address to see route miles" and opens Settings.
+   Tapping the line opens Day route. That screen lists Home, each stop, and Home again, with road miles and drive time on every leg, then a total. Return home is on by default. Each stop can be skipped or moved up and down. Skipped stops are left out of the miles and out of anything logged. Suggest shortest order shows a proposed order and its total next to the current total and changes nothing until Use this order. Show on map closes the sheet and fits that day's pins and the home star. Navigate day opens Google Maps driving directions. Google Maps accepts 9 stops at a time; a longer day says so and Continue opens the rest. Log this day asks for the date and the total, then writes a mileage entry. If a leg is still unknown, the entry is saved as waiting.
+
+Every chip in "Not assigned yet" and on the week rows is a drag source. A hold of about 300ms starts the drag with a haptic, dims the original chip, and shows a raised ghost at 90% opacity under the finger. A slot highlights with a navy border while the ghost is over it. Dropping on a filled slot replaces it. Dropping anywhere else changes nothing. Holding the ghost within 64dp of the top or bottom of the screen scrolls the page. A normal swipe still scrolls.
+
+Tapping a chip opens a menu. The first item is "Open job" or "Start job", the same actions as the pin menu. Directly under that is "Navigate" with a directions icon. It opens turn-by-turn directions to the pin's saved coordinates. Google Maps is tried first, then any maps app, then the browser. Under Navigate are "Edit pin" and "Adjust location". The header is the same miles line as a pin. If that header says "Tap to retry", tapping it tries the home distance again. Then:
+- Show on map
+- "Plan for:" on a chip that has no day, or "Move to" on a Monday–Friday chip
+- Monday through Friday, with a check on the assigned day
+- Remove from day, when a day is set
+- Use as Job A
+- Use as Job B
+- Remove pin
+
+"Show on map" centers that pin at about zoom 13. Use as Job A and Use as Job B fill the distance slots without dragging.
+
+Finding an address shows the busy overlay "Finding address...". The phone's geocoder is tried first, inside the continental box. If it is missing or returns nothing, the app asks Nominatim over HTTPS (United States only, at most five results, at most one request a second, and only when the button is tapped). Results outside the continental United States, including Alaska, Hawaii, and territories, are refused with "That address isn't in the continental US." No match: "We couldn't find that address. Check the street, city, and state." No connection: "No internet connection. Connect and try again." Those use the "Couldn't finish that" dialog. If several matches come back, a chooser lists up to five addresses. If that work order is already on the map, the app asks "Replace the existing pin for <WO>?" and keeps its assigned day.
+
+Pins are red (#D32F2F) with a white 1.5dp outline. The work order number sits under the dot on a dark plate. The dot grows from about 3dp at the farthest zoom to about 12dp at zoom 17 and above, and the label from about 8sp to 14sp, smoothly. Off-screen pins are not drawn. The tap target is at least 48dp. If two pins overlap, the one drawn last wins. Tapping a pin opens a menu. The first item is "Open job" with a folder icon when a job folder for that work order already exists, or "Start job" with a play icon when it does not. Directly under that is "Navigate" with a directions icon, which opens turn-by-turn directions to the pin's saved coordinates (Google Maps, then any maps app, then the browser). Under Navigate are "Edit pin" and "Adjust location". Open job opens that job, and Back returns to the planner. Start job creates the folder the same way Home does (today's date, saved technician names) and puts the pin's address in Customer address. The new job's phone number stays blank. An existing job is not edited, even if its address is blank. The busy overlay shows while the folder opens. With a home point the header is "WO-12345 · 12.4 mi from home". Without one it stays the work order and address. Then "Plan for:" Monday through Friday (a check on the assigned day), "Remove from day" when a day is set, and "Remove pin" (asks first; the job folder is not deleted). A new pin moves the map to about zoom 13 and shows the snack "Added <WO> to the map."
+
+Edit pin opens a dialog titled "Edit pin" with "Work order number" and "Address", using the same limits and sanitizing as Add a work order. Save is enabled when both fields have text. If the new number already has a pin, the dialog "Couldn't finish that" says "A planner pin for <number> already exists." and nothing changes. If the address changed, the same geocoding flow runs (continental US, the chooser, and the same offline, not-found, and outside errors). The pin keeps its day and its place in that day's order. Cached distances are calculated again. Distance-checker slots follow the renamed pin. Changing only the number keeps the address text and the coordinates. Changing the address replaces the coordinates with the lookup, including a location that was adjusted by hand.
+
+Adjust location puts the map in adjust mode. A crosshair stays fixed at the center of the map, that pin is hidden, and the page does not scroll. Zoom starts on the pin and can go in close. A bottom bar says "Move the map until the cross is on the exact spot" with "Save location" and "Cancel". Save location sets the pin's coordinates to the map center, keeps the address text, calculates distances again, and shows the snack "Location updated." Cancel returns to the normal map. Navigate and every distance use the adjusted coordinates. A later address edit looks the address up again and replaces that adjusted spot.
+
+Pins match job folders by the same folder key: unsafe characters become underscores and the name is capped at 64 characters, so WO/123 and the folder WO_123 are the same pin. Renaming a job updates that pin's number and keeps its address, place, day, and cached miles. If a pin for the new number already exists, neither pin changes and the snack says "A planner pin for <new number> already exists." The job rename still completes. Deleting a job removes the matching pin and any distance-checker slot holding it. The delete dialog keeps "Delete this job and all its files?" and, only when that pin exists, adds "Its pin on the planner will also be removed." Removing a pin from the planner still leaves the job folder. If the planner file cannot be updated, the job rename or delete still succeeds. A pin with no job folder is left alone until the job is renamed or deleted.
+
+Chips show the work order on the first line. When a home point exists, a second caption line shows the miles, "..." while that lookup is in progress, or "Tap to retry" if it failed. The same words appear on the pin menu header. Straight-line miles keep the straight-line label. No home means no extra line and no error.
+
+Pins and day assignments are kept in one private planner.json (weekStart is the Sunday, entries have workOrder, address, lat, lng, day MON, TUE, WED, THU, FRI, or null, plus homeMiles, homeMinutes, homeSource, and homeKey). Each weekday can also store a day plan: the stop order, whether the route returns home, and which stops are skipped. Sunday clears those plans with the rest of the planner. homeKey is the home lat/lng those miles were measured from. A new home, a new pin, or a moved pin fetches the batch again. The file is in the app's private files, not in a job folder and not in Documents/FieldJobKit, so Share folder never zips it. Writes go to a temp file, then rename, and the previous copy is kept as planner.json.bak. A file from 1.2.0 (pins, latitude, longitude, monday-style days) is read once and saved in the new shape. Home coordinates stay in Settings when Sunday clears the jobs.
+
+Every Sunday at 12:00 AM local time the whole list is deleted, pins and days together, and weekStart moves to that Sunday. There is no alarm and no extra permission. The check runs when the app starts, every time it comes to the foreground, when the Planner screen opens, and while that screen is visible a timer waits until the next Sunday 12:00 AM and clears then. A time-zone or clock change is picked up only while the app is in the foreground. Setting the clock backward does not wipe a week that has not reached its Sunday yet.
+
+
+MILEAGE LOG
+Top bar eyebrow: The Cravey App
+Top bar title: Mileage log
+Back returns to Jobs.
+
+The log is mileage_log.json in the app's private files, with a mileage_log.json.bak copy. It is not in any job folder and not in Documents/FieldJobKit. Share folder does not zip it. The Sunday planner reset does not touch it. Nothing deletes a trip automatically. Delete asks for confirmation first.
+
+Top card: previous and next month, this month's miles in large type, the year-to-date total under that, and the caption "Road miles are calculated from map routes and can differ a little from your odometer." If any trip is still waiting, a line says "N trips waiting for distance" with Retry. Pending trips are left out of both totals.
+
+Trips are grouped by date, newest first. Each card shows the purpose, or "Day route - 3 stops" when a logged day has no purpose, the miles, and a pill: "Road miles", "Entered by hand", or "Waiting for connection". An empty month says "No trips logged yet."
+
+Tap a trip for the stops, each leg, Edit (date, purpose, note), and Delete.
+
+Add trip is the primary button. Export CSV is the secondary button. Export asks for This month, This year, or All, writes a CSV in the app cache, and opens the share sheet. Columns are date, type, purpose, stops joined with " > ", miles, source (road or hand), status, and note. A waiting trip has blank miles. The last row is Total, and waiting trips are not in that total.
+
+Add trip fields: date (today by default), purpose chips Parts run, Supply store, Job site, and Other, plus a free-text purpose of 80 characters, and an optional note of 240 characters. Distance is Calculate or Enter miles myself. Calculate has From and To, each with Use home, Add stop up to 5, and Round trip. Calculate shows the road miles and drive time before Save trip. If the phone is offline or the route fails, the app asks "Needs internet to calculate. Save it as waiting?" A hand entry asks for miles from 0 to 2,000 and says "Use this when you know the miles, for example from your odometer." Saving returns to the log with the snack "Trip added." A waiting road trip is filled in automatically when the app is in the foreground and the network is back.
+
+Driving distances are also cached in route_cache.json in the same private files (origin and destination rounded to 5 decimals, meters, seconds, and the date fetched, capped at 5,000). That cache is driving routes only. It is not in a job zip.
+
+
+LEGAL PAGE
+Top bar eyebrow: The Cravey App
+Top bar title: Legal
+Back returns home.
+
+The page is one image, the yard-sign notice (legal_notice.jpg), full width, scrolling if it is taller than the screen. There are no other buttons. In dark mode the image sits on a white card so the light artwork stays readable.
+
+
+JOB SCREEN
+Top bar eyebrow: Job
+Top bar title: the work order number
+
+Scrolls top to bottom. Sections:
+
+JOB DETAILS (card)
+Fields, each one line. Most accept 240 characters. Customer phone accepts 40. Pasted line breaks become spaces.
+- Status, at the top. Three choices: In progress, Completed, Needs return. Stored in job.json as "status": "IN_PROGRESS", "COMPLETED", or "NEEDS_RETURN". A new job starts as In progress. A job file with no status stays blank until one is chosen. Tapping the selected choice again does nothing. The choice autosaves with the other fields. Other keys already in job.json are kept.
+- City and state
+- Customer name
+- Customer address, with a directions icon and a copy icon on the right
+  Directions: if the address is blank, the snack says "Type an address first." Otherwise turn-by-turn directions open in another app for the typed address (Google Maps, then any maps app, then the browser).
+  Copy: tap the icon once. If the address is blank, the snack says "Type an address first." and nothing is copied.
+  If it has text, the trimmed address goes on the clipboard and the snack says "Address copied."
+- Customer phone, directly under the address. Phone keyboard, one line, 40 characters. Digits, spaces, and + - ( ) . are kept; anything else is dropped as it is typed. It autosaves like the other fields. A new job starts blank.
+  Call and message icons sit at the end of the field. Both check the number first. Blank: snack "Type a phone number first." Fewer than 7 digits: snack "That doesn't look like a phone number." A usable number keeps digits and a leading + if one was typed.
+  Call opens the phone's dialer with that number filled in. The app does not place the call.
+  Message opens a text compose screen. If no app can take it, the "Couldn't finish that" dialog explains that.
+- Technician 1
+- Technician 2
+- Date (filled with today's date, such as "October 22, 2026", when the job is created; it can be edited)
+
+These fields autosave into job.json about 300 milliseconds after typing stops, and again when the app goes to the background or you leave the job.
+
+CHECKLIST AND MATERIALS (one card)
+Three tappable rows, with the same progress sentences as before:
+- "Checklist" — "No items yet." or "3 of 7 completed"
+- "Materials" — "No materials yet.", "Special notes saved.", "2 of 4 picked up", or "2 of 4 picked up. Notes saved."
+- "Receipts" — receipt photos are compressed and stamped with the work order and the job details. When any receipt has an amount, the row instead reads "N receipts - $128.40" (or "1 receipt - $48.32").
+
+GALLERY (card)
+Header "Gallery" with a count on the right, such as "12 photos, 3 videos".
+Preview: the 4 newest photos and videos together, newest first by the file's saved time, then the name. Four equal square thumbnails, 8dp apart, 12dp corners. A video has a small play badge. When there are more than 4, the last tile is dimmed and shows "+N" for the rest. Fewer than 4 shows only the ones that exist. Tapping a tile opens the Gallery screen.
+Empty: "No photos or videos yet."
+The same four buttons stay under the strip:
+- "Add photos" (navy) and "Take photo" (outline)
+- "Add videos" (navy) and "Record video" (outline)
+Button: "Open gallery" (outline, photo-library icon)
+The compression, stamp, and _compressed note is not on this card. It is on the Gallery screen.
+
+PAPERWORK
+Muted line: city, customer, address, technicians, and the date print on the PDFs.
+Button: "Signatures"
+If both signatures are already saved: a muted line says so, and says to save the work order or rewrite again to print them there too.
+Button: "Work order PDF"
+Button: "Rewrite PDF" (rust outline)
+Button: "Equipment" (construction icon, secondary outline), after Rewrite PDF.
+Under it, a muted line: "No equipment listed." or "3 items listed."
+Then a PDFs list.
+Empty: "No PDFs yet. They show up here after you save one."
+
+FOLDER
+Short path, such as Documents/FieldJobKit/WO-12345, then the full path in small monospace type.
+Button: "Open in Files" (outline)
+Button: "Share folder" (outline) — zips the job and opens the share sheet. The Imported folder is left out of that zip. Everything else is unchanged.
+Button: "Save job zip to phone" (outline) — builds that same zip and saves the copy on the phone. The job folder is not changed. See SAVE TO PHONE.
+Text button: "Copy path" — snack "Folder path copied."
+Text button: "View imported archive" — only when Imported exists and nothing movable is left, so view-only signatures can still be opened.
+
+If the job is not in public Documents, a card at the top says "This folder may be hard to browse" and offers "Choose FieldJobKit folder" when that grant is still needed. The open job stays where it is until a new job is created in Documents.
+
+
+FILE ROWS (photos, videos, receipts, PDFs)
+
+Each file is a row: checkbox, thumbnail, name, size, and an overflow menu (⋮).
+The menu holds Open, then Share and Print when that row has them, then Move to another job, Save to phone, Rename, and Delete. Delete is rust colored.
+On a PDF row, Share and Print sit between Open and Move to another job. Share opens the system share sheet with that PDF. Print sends the saved file to the system print spooler. The job name is the work order, a hyphen, and the sheet type, such as "WO-70403 - Equipment". If no app can take the action, the "Couldn't finish that" dialog explains that. Gallery photos, videos, receipts, and PDFs all offer Move to another job and Save to phone.
+Hold the file name to select it. Checking the box does the same. A selected row is tinted.
+Open hands the file to another app. Photos are not annotated inside this app. If no app can open a PDF, the message says to use Open in Files or Share folder.
+A failed thumbnail falls back to a plain label (Photo, Video, Receipt, or PDF).
+
+When one or more files are checked, a bar slides up above the company footer, on the job screen, the gallery screen, and the receipts screen. It shows "N selected", then:
+- "Share file" or "Share N files"
+- "Delete file" or "Delete N files" (rust outline)
+- "Move" and "Save to phone" on the next row
+- "Clear"
+
+The Imported archive bar is separate. It still says "Move to job" and "Discard". It does not offer this move or Save to phone.
+
+job.json, checklist.json, materials.json, receipts.json, equipment.json, .nomedia, the .bak copies, and the two signature PNGs cannot be renamed, deleted, or moved from this list.
+
+
+MOVE TO ANOTHER JOB
+
+Move to another job is on each gallery, receipt, and PDF row. Move on the selection bar sends every checked file. The picker is full screen, titled "Move to which job?", with the same search as Home for the work order, customer, city, and address. Jobs are newest first. The current job is left out. Each row shows the work order, customer, and city. Tapping a job asks "Move 3 files to WO-12345?" with Move and Cancel. Photos, videos, and receipts add "Work order numbers already printed on photos and receipts stay as they are." PDFs add "PDFs keep the old work order number inside them. Save the PDF again from the new job if you need it updated."
+
+Photos land in Photos, videos in Videos, receipt photos in Receipts, and PDFs in PDFs on the chosen job. That works for a job in Documents and a job in app storage. A name that is already there becomes name_2, then name_3, before the extension. Nothing is overwritten. A moved receipt takes its receipts.json entry along and drops it from the source. A moved photo is removed from the source job's report photos. The destination report is not changed. While the move runs, a busy overlay says "Moving 2 of 5 files..." and a large video also shows a percent. Back does nothing during the move. If some files fail, the "Couldn't finish that" dialog says how many did move. After a move the source lists, counts, thumbnails, receipt totals, and gallery strip refresh, and the destination job's counts refresh. The snack is "Moved 3 files to WO-12345."
+
+
+SAVE TO PHONE
+
+Save to phone is on each gallery, receipt, and PDF row, on the selection bar, on the PDF saved dialog (under Print, above Done), and on the weekly materials and weekly schedule dialogs. Save job zip to phone uses the same zip as Share folder, without the Imported archive. The copy is new. The job file is not moved or changed. Nothing is uploaded.
+
+Android 10 and newer open a sheet titled "Save to phone" with "Save to Pictures, Movies, and Downloads" and "Choose a folder...". The first choice writes with MediaStore and does not ask for a permission or a picker. Photos and receipt photos go to Pictures/CraveyApp/<work order>/. Videos go to Movies/CraveyApp/<work order>/. PDFs, the job zip, and anything else go to Downloads/CraveyApp/<work order>/. A weekly PDF with no work order uses Downloads/CraveyApp/Weekly/. Each file is pending while it is written, gets the matching MIME type, and keeps the file's saved time so the gallery sorts it with that date. A name that is already there becomes name (1), then name (2). The first time that choice is used, a dialog says "Saved photos and videos will appear in your phone's gallery and may back up to your cloud photo account." with a "Don't show again" checkbox, Continue, and Cancel. Choose a folder... opens the system folder picker so the copies can go to an SD card or Documents. Android 8 and 9 skip the sheet and open that picker. A large copy shows the busy overlay. The snack names the place, such as "Saved 5 files to Pictures/CraveyApp/WO-70403", or "Saved 5 files to the folder you chose."
+
+
+CHECKLIST SCREEN
+Top bar title: Checklist
+Back returns to the job.
+
+- Title "Checklist"
+- Progress line, large
+- A navy progress bar when there is at least one item
+- Field "New item" (at least two lines) with a mic button. TalkBack reads it as "Speak new checklist item".
+- Button "Add" (inactive until the field has text)
+- One card per item: a round checkbox ("Mark done"), an editable text field, and a trash icon TalkBack reads as "Remove". A checked line is muted and struck through.
+- Button "Save checklist PDF"
+
+Type a line or dictate it, then Add. The list saves itself to checklist.json. Progress reads "3 of 7 completed" or "No items yet."
+
+
+MATERIALS SCREEN
+Top bar title: Materials
+Back returns to the job.
+
+- Title "Materials"
+- Progress line
+- Progress bar when there is at least one item
+- Field "New material" with a mic button. TalkBack reads it as "Speak new material".
+- Button "Add"
+- One card per item: a round checkbox ("Picked up"), editable text, and a trash icon TalkBack reads as "Remove"
+- Heading "Special notes"
+- Field "Special notes" (at least four lines) with a mic button TalkBack reads as "Speak special notes"
+- Button "Save materials PDF"
+
+The list and the notes save themselves to materials.json.
+
+
+RECEIPTS SCREEN
+Top bar title: Receipts
+Back returns to the job. When this screen was opened from the all-jobs Receipts screen, back returns there instead.
+
+Top card "Job total": the dollar total in large type, the receipt count, "N receipts need an amount" when any photo has no amount, and a small chip for each category that has a total.
+
+- Note that a receipt photo is compressed like other photos and stamped in the bottom right with the work order number, customer, city, date, and technicians
+- Button "Take receipt photo" (navy) and "Add receipt photos" (outline) side by side. Add opens the gallery picker. The camera, the gallery copy, and the stamp are unchanged.
+- List "Saved receipts"
+- Empty: "No receipts in this job yet."
+- Tap a row to open a "Receipt details" sheet. The overflow menu is Open, Move to another job, Save to phone, Rename, and Delete.
+- Sheet fields: Vendor (80 characters, Speak), Amount (decimal keyboard, "$" prefix, 0.00 to 1,000,000.00), category chips (Materials, Fuel, Tools and equipment, Permits and fees, Meals, Other), Date (date picker, default is the day the photo was added), Note (optional, 240 characters, Speak). Buttons: Save, Cancel, and Save and next when another receipt in this job has no amount yet.
+- A row with an amount shows a subtitle such as "Home Depot - $48.32 - Materials". A row with no amount shows a warning pill "Add amount".
+- Details are stored in receipts.json in the job folder, with a receipts.json.bak copy and an atomic replace. Money is integer cents. No entry means no details yet. Renaming a receipt photo updates the entry. Deleting the photo removes the entry. Moving the photo to another job carries the vendor, amount, category, date, and note to that job and removes them here. If the photo had to be renamed, the entry uses the new file name. receipts.json cannot be renamed, deleted, or moved from a file list. Share folder zips include it with the rest of the job. Jobs saved before this file still open, and every receipt shows "Add amount" until details are saved.
+
+The same check, share, move, save, rename, and delete bar used on the job screen works here. If a receipt's detail sheet is open and that photo is moved away, the sheet closes.
+
+
+RECEIPTS OVERVIEW
+Home tile under Mileage log. Top bar eyebrow "The Cravey App", title "Receipts". Back returns home.
+
+The screen reads each job's receipts.json and Receipts folder into memory when it opens, and shows "Loading receipts..." until that finishes. Nothing is uploaded.
+
+- Month selector, previous and next. Next stops at the later of this month and the newest receipt date.
+- Month total in large type, then the year-to-date total for the selected month's year (through today when that year is the current year, otherwise through the end of the selected month).
+- A by-category list for the month.
+- The month's receipts grouped by date. Each row shows the vendor, work order, category, and amount. Tap a row to open that job's Receipts screen.
+- When any receipt on the phone has no amount: "N receipts have no amount and are not counted." Those are left out of the dollar totals. A photo with no receipts.json entry counts here and is not given a date.
+- "Export CSV" and "Export photos (zip)". Each asks for This month, This year, or All. This month and This year follow the selector. All includes every receipt photo.
+- CSV columns: date, workOrder, customer, vendor, category, amount, note, photoFileName. One row per receipt, then a Total row. A missing amount is a blank cell. Amounts are plain numbers such as 48.32. The file is Receipts.csv in the app cache and opens through the share sheet.
+- The zip is Receipts.zip in the app cache. Each photo is renamed like 2026-10-22_WO-70403_HomeDepot_48.32.jpg (letters, digits, and dashes only). A blank amount is left off the name. A blank date uses nodate. A repeated name gets -2, -3, and so on before the extension. The date, work order, vendor, and amount in the name match that CSV row. Share uses the system share sheet through FileProvider. No network.
+
+
+GALLERY SCREEN
+Top bar eyebrow: the work order number
+Top bar title: Gallery
+Back returns to the job.
+
+- The same four buttons as the job card: "Add photos", "Take photo", "Add videos", "Record video"
+- One muted line with an info icon: photos and videos are compressed as they are saved, a camera photo or video gets a small work order number in the bottom right, videos in this job are named with _compressed, the originals on the phone stay as they are, check files to share or delete them, delete removes the copy in this job, and hold a file name to select it.
+- "Photos (N)" with the same file rows as before. Empty: "No photos saved into this job yet."
+- "Videos (N)" with the same file rows. Empty: "No videos saved into this job yet."
+Newest first in each list. Checkboxes and hold-to-select are unchanged. The overflow menu is Open, Move to another job, Save to phone, Rename, and Delete. The selection bar is Share, Delete, Move, Save to phone, and Clear. Rename and delete dialogs are unchanged. Adding, renaming, deleting, or moving updates the job screen preview.
+
+
+WORK ORDER PDF SCREEN
+Top bar eyebrow: the work order number
+Top bar title: Work order PDF
+Back returns to the job.
+
+- Title "Work order"
+- Note: each problem prints with at least two lines, the row grows, Speak dictates a field, Add another problem starts a new row
+- A summary card with the work order number and any of: city, customer, address, technicians, date
+- One card per problem, titled "Problem 1", "Problem 2", ...
+  Fields, each at least two lines, each with Speak:
+  - Complaint / problem
+  - Notes
+  - Solution
+  "Remove" shows when there is more than one problem, or when the only problem has text.
+- Button "Add another problem" (outline)
+- Card "Photos on the report"
+  Helper: "Pick photos from this job to print on the service report. Up to 16."
+  Button "Add photos from this job" (outline, photo icon) opens a full-screen grid of this job's Photos folder. Receipts are not listed. Tap to select. A check badge marks the chosen photos, including ones already on the report. The top bar shows how many are selected, and Done saves that choice.
+  Each chosen photo is a row: a 56dp thumbnail, a one-line caption (120 characters, line breaks become spaces, with a Speak mic), Before and After chips (tap the selected chip again to clear it), move up, move down, and remove. That order is the print order. The choice autosaves in job.json. Renaming a photo in the file list updates the choice. Deleting it removes the choice. Moving it to another job removes it from this job's report. It is not added to the destination job's report.
+- Button "Save work order PDF" (navy)
+
+Saving writes WO-12345_WorkOrder.pdf and, if signatures exist, refreshes the signatures PDF.
+
+
+REWRITE PDF SCREEN
+Top bar title: Rewrite PDF
+Back returns to the job.
+
+- Title "Rewrite"
+- Note: use this when the job on paper is not the job in front of you
+- Same summary card as the work order
+- One card per item, titled "Item 1", "Item 2", ...
+  Fields, each with Speak:
+  - Part/Material
+  - Issue/Problem
+  - Details/Measurements/Notes
+  "Remove" works the same way as on problems.
+- Button "Add another item" (outline)
+- Button "Save rewrite PDF" (rust outline)
+
+Saving writes WO-12345_Rewrite.pdf and refreshes the signatures PDF when signatures exist.
+
+
+EQUIPMENT SCREEN
+Top bar eyebrow: the work order number. Top bar title: Equipment
+Back returns to the job.
+
+- Title "Equipment"
+- Note: "List special equipment used on this job so it can be invoiced. Each item prints with at least two lines and the row grows. Speak dictates a field."
+- Same summary card as the work order (work order number, and city, customer, address, technicians, and date when they are filled in)
+- One card per item, titled "Item 1", "Item 2", ... with a numbered badge
+  Fields, each at least two lines, each with Speak, each up to 1,000 characters:
+  - Equipment used (hint "Scissor lift")
+  - Duration (hint "3 hours")
+  - Notes
+  "Remove" shows when there is more than one item, or when the only item has text.
+  Move up and move down are 48dp arrow buttons. A button is hidden when it does not apply, with a short animation.
+- Button "Add another item" (outline, plus icon)
+- Button "Save equipment PDF" (navy)
+
+The list autosaves to equipment.json in the job folder (atomic write, with an equipment.json.bak copy) and reloads when the screen opens. An old job with no file starts with one blank row.
+
+
+SIGNATURES SCREEN
+Top bar title: Signatures
+The phone turns sideways. The company footer is hidden.
+Back returns to the job and does not save a half-finished pair. The client drawing is kept only until the technician confirms.
+
+Step 1 title, exact: "Client Signature – Verify work was completed"
+Note: "This page stays sideways so the client has room to sign."
+
+Step 2 title: "Technician Signature"
+Note: "Stay sideways and sign as the technician. Both signatures are saved in this job."
+
+The pad fills the rest of the screen. Stroke is about 5.5dp, dark ink on white. A faint baseline and the words "Sign above" are drawn on top of the pad only. They are not part of the saved PNG.
+Buttons:
+- "Clear" (outline) — inactive until there is ink
+- "Confirm Client Signature", then "Confirm Technician Signature" — inactive until there is ink
+
+On confirm, the app writes client_signature.png and technician_signature.png into the job folder, and writes WO-12345_Signatures.pdf. An empty signatures PDF is not created.
+
+
+SPEECH
+
+Speak uses the phone's own speech recognizer. The app does not ask for the microphone permission itself. Dictated words are added to the field. If the phone has no speech input, the snack says "Speech input isn't available on this phone."
+Speak is on: work order complaint, notes, and solution; rewrite part, issue, and details; equipment, duration, and notes; a report-photo caption; a new checklist item; a new material; special notes; and a receipt's vendor and note.
+
+
+DIALOGS
+
+Rename work order
+- Title: "Rename work order"
+- Field: "Work order number"
+- Note: the folder is renamed to this number. PDFs already saved keep the old number until you save them again.
+- Buttons: Rename, Cancel
+
+Delete job
+- Title: the work order number
+- Body, exact: "Delete this job and all its files?"
+- When that work order has a planner pin, a second line: "Its pin on the planner will also be removed."
+- Buttons: Delete, Cancel
+Only a folder that is a direct child of a FieldJobKit root can be deleted this way.
+
+Rename file
+- Title: "Rename file"
+- Field: "File name"
+- Note: keeps the .jpg, .mp4, or .pdf ending
+- Buttons: Rename, Cancel
+
+Delete one file
+- Title: "Delete this file?"
+- Body: the file name will be deleted from this job folder. The original on the phone is left alone.
+- Buttons: Delete, Cancel
+
+Delete several files
+- Title: "Delete this file?" or "Delete these files?"
+- Same idea: copies in the job are removed, originals stay.
+- Buttons: Delete, Cancel
+
+PDF saved
+- Title: "PDF saved"
+- Body: the file name is in this job's PDFs folder. The weekly materials dialog body stays "Weekly materials PDF is ready." The weekly schedule dialog body is "Weekly schedule PDF is ready."
+- Buttons, stacked: Open PDF, Share PDF, Print PDF, Save to phone, Done
+- Share PDF opens the system share sheet for that file (application/pdf) with the subject "<work order> - <PDF type>".
+- Print PDF uses the system print spooler. The print job has the same name. No extra permission is asked.
+- Used by the work order, rewrite, checklist, materials, signatures, and equipment saves, and by the weekly materials and weekly schedule PDFs.
+
+Job folder (only if the Files app will not open the folder)
+- Title: "Job folder"
+- Shows the short path and the full path
+- Buttons: Share folder, Close
+
+Couldn't finish that
+- OK
+
+Clear saved names
+- Title: "Clear saved names"
+- Body: "New jobs will leave Technician 1 and Technician 2 blank. Jobs already on this phone stay as they are."
+- Buttons: Clear, Cancel
+
+Choose an address
+- Title: "Choose an address"
+- Lists up to five matches. Used for a work order and for the home address. No confirm button. Dismiss leaves the lookup unfinished for home, or drops the pin lookup.
+
+Replace an existing pin
+- Title: "Replace the existing pin for <WO>?"
+- Body: "The address and the location will be updated. Its day on the planner stays the same."
+- Buttons: Replace, Cancel
+
+Remove pin
+- Title: "Remove this pin?"
+- Body: "<WO> will come off the map. The job folder stays on this phone."
+- Buttons: Remove, Cancel
+
+
+WHERE FILES GO
+
+Preferred location, after the folder is chosen or the phone allows it:
+
+  Documents/FieldJobKit/<work order>/
+    job.json
+    checklist.json
+    materials.json
+    receipts.json
+    equipment.json
+    client_signature.png
+    technician_signature.png
+    .nomedia
+    Photos/
+    Videos/
+    Receipts/
+    PDFs/
+      <work order>_WorkOrder.pdf
+      <work order>_Rewrite.pdf
+      <work order>_Checklist.pdf
+      <work order>_Materials.pdf
+      <work order>_Signatures.pdf
+      <work order>_Equipment.pdf
+
+.nomedia asks the gallery not to index the copies, so they do not show up twice in the camera roll.
+
+If Documents cannot be used, the same layout is created in app storage:
+
+  Android/data/com.fieldjobkit.app/files/FieldJobKit/
+
+Jobs stay where they were created. A job already in app storage is not moved when Documents later becomes available.
+
+These files stay in the app's private files, not in a job folder and not in a Share folder zip:
+  planner.json and planner.json.bak
+  mileage_log.json and mileage_log.json.bak
+  route_cache.json
+The mileage log is kept on this phone. Sunday clears planner.json only.
+
+Two preference files stay on the phone and are not part of a job zip.
+field_job_settings holds theme_mode, tech_name_1, tech_name_2, home_address, home_lat, home_lng, home_geocoded_for, and home_geocode_status.
+field_job_kit holds current_job_path (the job that reopens on the next launch), documents_tree_uri and documents_root_id (the FieldJobKit folder grant), and save_gallery_notice_hidden (the one-time gallery warning for Save to phone).
+
+A fresh install gets a new Android identity. Files the previous install wrote in Documents/FieldJobKit can then fail with EACCES on job.json, even if All files access is on. Choose FieldJobKit folder uses the system folder picker (ACTION_OPEN_DOCUMENT_TREE). The app keeps that permission. After that, reads and writes for Documents/FieldJobKit go through the granted folder, including photos, PDFs, zip, and thumbnails. Older job.json files that have no customerAddress simply show a blank address.
+
+Camera captures land in the app cache first, then the compressed copy is saved into the job and the cache file is deleted.
+
+
+MEDIA
+
+Add photos / Add videos / Add receipt photos copy from the gallery. Take photo, Record video, and Take receipt photo open the system camera through one helper (ACTION_IMAGE_CAPTURE for photos and receipts, ACTION_VIDEO_CAPTURE for video). That helper asks for the rear camera. The person can still flip to the front camera inside the camera app. The app does not draw on the live camera view.
+
+Photos: long edge 1920 pixels, JPEG quality starting at 83 and stepping down by 6 until quality 60 or the file is about 2 MB or smaller.
+Videos: always re-encoded. H.264 High profile, long edge 640 pixels with the aspect ratio kept and dimensions even (16:9 becomes 640×360, 9:16 becomes 360×640, not a hard crop). 15 frames per second. Video bitrate about 975 kbps. Audio AAC about 64 kbps, 48 kHz, stereo. HE-AAC is used when the encoder allows it; otherwise AAC-LC. The job file name ends in _compressed.mp4. Total is about 1 Mbps.
+Receipts use the same photo compression as other photos.
+
+Stamps are burned into the saved file, bottom right, after compression:
+- Camera photos and videos: a very small work order number. Gallery copies of ordinary photos and videos are compressed without that stamp.
+- Receipts, both camera and gallery: a slightly larger stamp with the work order, then customer and city, the date, and "Tech: ..." Blank fields are left off. The street address is not put on the stamp.
+
+Share folder zips the whole job, including empty Photos, Videos, Receipts, and PDFs folders, and leaves out half-written .tmp files and the whole Imported folder. The zip is handed to the share sheet. The job folder itself is not moved.
+
+IMPORTING A JOB ZIP
+
+Import job, or opening a zip with this app, reads the zip from the content URI twice and does not copy it into the cache. The first pass checks the zip. The second pass writes only the allowed files. A zip that is not a zip, is damaged, has no job.json object, tries to escape its folder, is larger than 10,000 entries or 4 GB uncompressed, expands more than 100 times, or needs more free space than the phone has (with a 10 percent margin) stops with a plain message and creates nothing.
+
+The work order name comes from job.json, then the zip's top folder, then the file name, cleaned the same way as Start job. If that job is not on this phone, a new job is created in the usual place. Only city and state, customer name, address, phone, date, and status are copied onto it. Technician 1 and 2 come from Settings. If the FieldJobKit folder still needs to be chosen, that picker runs first and the import continues after it.
+
+If a job with that name is already here, the choice is "Import to archive", "Import as a separate job" (WO_2, WO_3, and so on), or Cancel. There is no replace. Import to archive does not change the job's details, files, lists, PDFs, or signatures.
+
+Everything else lands in Imported/yyyy-MM-dd_Sender/, including the original job.json, checklist, materials, receipts, photos, videos, PDFs, and signatures, byte for byte. The folder is written as Imported/_incoming_… and renamed only when the copy finishes. A failure deletes that incoming folder, and deletes the job folder too if this import created it. The next launch deletes leftover _incoming_ folders.
+
+The busy line reads "Importing job... (12 of 40 files)". On success: "Job imported", with Review imported items, Open job, and Done.
+
+The job screen shows an "Imported items" card when something can still be moved. The archive screen lists each import, newest first, with Details (view, and "Apply to blank fields" only for a job that was already here), Photos and videos, Receipts, PDFs, Checklist, Materials, and Signatures. Signatures can be opened and cannot be selected or moved. Move to job copies a file, checks the size, then deletes the archive copy. A name clash becomes name_imported, then name_imported_2. Checklist and materials lines that match an existing line are skipped. Special notes are appended under "From Sender (date):". A moved receipt brings its vendor, amount, category, date, and note, and starts counting only after the move. Discard removes the remaining archive copies. Mark reviewed hides the Imported pill until a new import adds something movable.
+
+
+PDFS
+
+US Letter. A solid Cravey logo sits on a white plate at the top left of each page. A faint logo watermark sits behind the page. The banner puts WORK ORDER immediately to the left of the job number. Continued pages repeat a short banner. Every page is numbered at the bottom, such as "Page 1 of 3", counted in a first pass and drawn in a second with the same breaks. Saved PDFs do not change until that PDF is saved again.
+
+A row or box is measured first and is never cut by the bottom margin. If it does not fit in the space left and it does fit on a fresh page, it moves to the next page whole. A block taller than one page splits only between lines, and the next piece starts with a small italic "(continued)". A section heading stays with the first row under it. The work-order table repeats its column header on each new page. Each rewrite item, checklist item, materials item, the shared info block, each report photo with its tag and caption, and the signature area (images, labels, wet-ink line, and date, and on the rewrite the closing line with "Approved by") are each one block. Special notes stay together when they fit on a page.
+
+Shared info block on the sheets that use it:
+- City & state
+- Customer
+- Address
+- Technician 1
+- Technician 2
+
+Work order PDF (SERVICE REPORT)
+- Banner title: Service report
+- Section: WORK PERFORMED
+- Table columns: COMPLAINT / PROBLEM, NOTES, SOLUTION
+- Each row is at least two lines, grows with the text, and stays on one page unless it is taller than the page body under the repeated header
+- Section PHOTOS, only when at least one chosen photo is still in the Photos folder. It sits after the table and before the signatures. The header repeats on a continued page and is not left alone at the bottom of a page. Two photos per row, equal width, aspect ratio kept, letterboxed in a hairline frame. BEFORE or AFTER prints in small bold caps when that chip was set, then the caption on up to three lines. A photo and its caption stay on the same page. Each image is embedded upright, EXIF orientation respected, long edge at most 1200 pixels, JPEG quality 75. A missing file is skipped. One missing photo shows the snack "1 photo was missing and was left out." With no photos chosen, this section is not drawn.
+- Captured client and technician signatures, when they exist
+- A wet-ink line labeled "Technician signature" plus the date
+
+Rewrite PDF
+- Banner title: Re-write Sheet
+- Section: ITEMS TO REWRITE
+- Each item: PART/MATERIAL, ISSUE/PROBLEM, DETAILS/MEASUREMENTS/NOTES
+- Captured signatures, when they exist
+- Closing line, exact: Please approve revised scope and update Work order
+- A wet-ink line labeled "Approved by" plus the date
+
+Checklist PDF
+- Banner title: Checklist
+- The checklist only. It is not added to the work order, rewrite, materials, or signatures PDF.
+
+Materials PDF
+- Banner title: Materials
+- The materials list and special notes only. They are not printed on the other PDFs.
+
+Weekly materials PDF
+- Built from the planner's Monday through Friday jobs, in day order, using the same folder key as Open job.
+- Banner title: Weekly materials, the week's date range (such as "October 26 - 30, 2026"), and "Generated" plus the date. Later pages keep a short banner. Pages are numbered "Page X of Y".
+- A summary box: how many items are still to pick up, how many are already picked up, and how many jobs have a materials list.
+- Each day with jobs has a heading such as "MONDAY  Oct 26", then one block per work order: number, customer, city, a drawn checkbox and the material text (picked-up lines are muted), and a Notes box for special notes.
+- A work order block stays on one page. If it is taller than a page it splits only between items, with "(continued)".
+- Jobs with a folder but no materials are listed under "No materials listed". Planner rows with no job folder are listed under "No job started yet". With the switch on, picked-up lines are left out, and a job with nothing left is listed under "Nothing left to pick up".
+
+Weekly schedule PDF
+- Built in the app cache as WeeklySchedule.pdf. Generating it again replaces that file. It is not stored in a job folder and it does not appear on Home. Building it does not look up new distances.
+- Same page setup as the other PDFs: US Letter, the logo on its white plate, the faint watermark, page numbers "Page X of Y", and a short banner on continued pages.
+- Banner title: Weekly schedule, the week's date range (such as "October 26 - 30, 2026"), and "Generated" plus the date. When Settings has a technician name, a line under the banner reads "Technicians:" and those names. If both names are blank, that line is left out.
+- One section for each weekday, Monday through Friday, always printed. The day band shows the day name and the date, such as "Monday, October 26". A day with no jobs says "Nothing planned".
+- Table columns: STOP, WORK ORDER, CUSTOMER / ADDRESS, NOTES. STOP is the number in the day's order. That order is the day's saved order when one exists, otherwise the planner order. CUSTOMER / ADDRESS shows the customer name when the job exists, the full address, and the customer phone when it exists. WORK ORDER shows the number and, when set, the status text. When a driving distance from home is already stored for the current home, it prints under the work order as "12.4 mi from home". A straight-line distance is never printed. NOTES is blank ruled lines, at least two, for handwriting.
+- When a day's road-mile total is already known, the day band includes "Total road miles: 42.6". Otherwise that line is left out.
+- After Friday, a section "Not scheduled yet" lists jobs with no day, in the same table, with the STOP column blank.
+- A row is not split across pages. The day band stays with at least its first row. The table header repeats on a continued page. A heading is not left alone at the bottom of a page.
+
+Equipment PDF
+- Banner title: Equipment report
+- Section: EQUIPMENT USED
+- Table columns: EQUIPMENT USED, DURATION, NOTES
+- Each row is at least two lines, grows with the text, and is not split across pages. The column header repeats on a continued page. The heading is not left alone at the bottom of a page.
+- Items with all three fields blank are left out. If every item is blank, the app says "Add at least one item before saving." and does not write a file.
+- Captured client and technician signatures, when they exist, then a wet-ink line labeled "Technician signature" plus the date
+- Saving this PDF does not refresh the signatures PDF
+- The list itself is stored in equipment.json in the job folder, with an equipment.json.bak copy. It reloads when the screen opens. An old job with no file shows one blank row and "No equipment listed."
+
+Signatures PDF
+- Banner title: Signatures
+- Job info plus the captured signatures
+- Written when the pair is confirmed, and refreshed when the work order or rewrite is saved if the signature images exist
+- Not written when there are no signature images
+
+
+WHAT THE APP DOES NOT DO
+
+- No accounts and no sync. Internet is only for planner map tiles, address lookup, and coordinate-only road distances. Job files are never uploaded. Save to phone writes on the phone and does not use the network.
+- Does not move or edit gallery originals. Save to phone copies. Move to another job moves the copy that already lives in a job folder.
+- Does not open an in-app photo editor. An earlier viewer with annotation was removed. Photos open in another app.
+- Does not put the street address or the customer phone number on a camera stamp, a receipt stamp, or the home-screen card.
+- Does not print the customer phone on the work order, rewrite, checklist, materials, equipment, or signatures PDF. The weekly schedule PDF does print the phone and the full address. The other job PDFs print the address in the shared info block and do not print the phone.
+- Does not print a straight-line distance on a day route, in the mileage log, or on the weekly schedule PDF.
+- Does not rewrite PDFs that were already saved until you save them again. Moving a PDF to another job leaves the old work order number inside the file.
+- Does not delete, rename, or move job.json, checklist.json, materials.json, receipts.json, equipment.json, .nomedia, the .bak copies, or the signature files from a file list.
+- Does not add a moved photo to the destination job's service-report photo list. It is removed from the source job's list.
+
+
+BUILD AND INSTALL
+
+The ready-to-install file is dist/FieldJobKit.apk. Install it over the copy already on the phone. Debug and release builds are both signed with signing/debug.keystore (alias androiddebugkey, password android). That certificate matches the APKs shipped from this project. Replacing the keystore makes Android refuse the update and forces an uninstall, which is what locks a new install out of the old FieldJobKit files. Raise versionCode on every new APK or Android will refuse the install.

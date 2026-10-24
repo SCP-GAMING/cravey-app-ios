@@ -8,7 +8,7 @@ SwiftUI app that follows the Android app, version 1.14.0 (build 44). There is no
 
 On a Mac:
 
-1. Open `ios/CraveyApp.xcodeproj`.
+1. Open `CraveyApp.xcodeproj`.
 2. Select the **CraveyApp** target, open **Signing & Capabilities**, and set your Development Team. Automatic signing is already on.
 3. Choose an iPhone simulator or an iPhone running iOS 16 or newer. The target is iPhone only.
 4. Press Run.
@@ -18,7 +18,7 @@ To put a build on a phone or TestFlight, use **Product → Archive**, then the O
 The logic tests do not need a device:
 
 ```bash
-cd ios/CraveyCore
+cd CraveyCore
 swift test
 ```
 
@@ -26,8 +26,14 @@ This environment cannot compile the SwiftUI app. Run it from Xcode on a Mac.
 
 ## How the project is split
 
-- `ios/CraveyCore` is a Swift package with the rules that do not need iOS: work-order names, `job.json`, checklist and materials files, folder layout, search, rename, zip, page-number text, and the photo and video size limits.
-- `ios/CraveyApp` is the SwiftUI app: screens, camera, Photos picker, share sheet, Files export, on-device Speak, signature pads, and the PDFs.
+- `CraveyCore` is a Swift package with the rules that do not need iOS: work-order names, `job.json`, checklist and materials files, folder layout, search, rename, zip, page-number text, and the photo and video size limits.
+- `CraveyApp` is the SwiftUI app: screens, camera, Photos picker, share sheet, Files export, on-device Speak, signature pads, and the PDFs.
+
+Copies of the handoff and both app summaries are in `docs/`:
+
+- [HANDOFF.md](docs/HANDOFF.md)
+- [IOS_APP_SUMMARY.txt](docs/IOS_APP_SUMMARY.txt)
+- [ANDROID_APP_SUMMARY.txt](docs/ANDROID_APP_SUMMARY.txt)
 
 ## What matches the Android app
 

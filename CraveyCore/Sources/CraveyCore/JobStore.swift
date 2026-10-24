@@ -4,6 +4,7 @@ public enum MediaKind: String, Sendable {
     case photo
     case video
     case pdf
+    case receipt
 }
 
 public struct SavedFile: Identifiable, Equatable, Sendable {
@@ -27,6 +28,9 @@ public struct JobSummary: Identifiable, Equatable, Sendable {
     public let photoCount: Int
     public let videoCount: Int
     public let pdfCount: Int
+    public let receiptCount: Int
+    public let customerAddress: String
+    public let status: String?
 
     public var id: String { folder.path }
 
@@ -38,7 +42,10 @@ public struct JobSummary: Identifiable, Equatable, Sendable {
         updatedAt: Date,
         photoCount: Int,
         videoCount: Int,
-        pdfCount: Int
+        pdfCount: Int,
+        receiptCount: Int = 0,
+        customerAddress: String = "",
+        status: String? = nil
     ) {
         self.folder = folder
         self.workOrder = workOrder
@@ -48,6 +55,9 @@ public struct JobSummary: Identifiable, Equatable, Sendable {
         self.photoCount = photoCount
         self.videoCount = videoCount
         self.pdfCount = pdfCount
+        self.receiptCount = receiptCount
+        self.customerAddress = customerAddress
+        self.status = status
     }
 }
 
@@ -58,6 +68,9 @@ public struct JobStore: Sendable {
     public static let jobJSON = "job.json"
     public static let checklistJSON = "checklist.json"
     public static let materialsJSON = "materials.json"
+    public static let receiptsJSON = "receipts.json"
+    public static let equipmentJSON = "equipment.json"
+    public static let receipts = "Receipts"
     public static let clientSignature = "client_signature.png"
     public static let technicianSignature = "technician_signature.png"
     public static let currentJobKey = "current_job_path"
@@ -88,7 +101,12 @@ public struct JobStore: Sendable {
         try ensureChildren(folder)
         let json = folder.appendingPathComponent(Self.jobJSON)
         if !fileManager.fileExists(atPath: json.path) {
-            let draft = JobDraft(workOrder: folderName, folderName: folderName, reportDate: todayLabel()).normalized()
+            let draft = JobDraft(
+                workOrder: folderName,
+                folderName: folderName,
+                reportDate: todayLabel(),
+                status: JobStatuses.inProgress
+            ).normalized()
             try write(draft, to: folder)
         }
         return folder
@@ -119,8 +137,9 @@ public struct JobStore: Sendable {
 
     public func write(_ draft: JobDraft, to folder: URL) throws {
         try ensureChildren(folder)
-        let data = try JobCodec.encode(draft)
         let dest = folder.appendingPathComponent(Self.jobJSON)
+        let previous = try? Data(contentsOf: dest)
+        let data = try JobCodec.encode(draft, previous: previous)
         let tmp = folder.appendingPathComponent(Self.jobJSON + ".tmp")
         try data.write(to: tmp, options: .atomic)
         try replaceFile(dest, with: tmp)
@@ -145,7 +164,10 @@ public struct JobStore: Sendable {
                 updatedAt: updated,
                 photoCount: fileCount(folder.appendingPathComponent(Self.photos)),
                 videoCount: fileCount(folder.appendingPathComponent(Self.videos)),
-                pdfCount: fileCount(folder.appendingPathComponent(Self.pdfs))
+                pdfCount: fileCount(folder.appendingPathComponent(Self.pdfs)),
+                receiptCount: fileCount(folder.appendingPathComponent(Self.receipts)),
+                customerAddress: draft.customerAddress,
+                status: draft.status
             ))
         }
         return jobs.sorted { left, right in
@@ -159,6 +181,7 @@ public struct JobStore: Sendable {
         files += media(in: folder.appendingPathComponent(Self.photos), kind: .photo)
         files += media(in: folder.appendingPathComponent(Self.videos), kind: .video)
         files += media(in: folder.appendingPathComponent(Self.pdfs), kind: .pdf)
+        files += media(in: folder.appendingPathComponent(Self.receipts), kind: .receipt)
         return files
     }
 
@@ -215,6 +238,26 @@ public struct JobStore: Sendable {
         try writeJSON(try JobCodec.encodeMaterials(file), name: Self.materialsJSON, in: folder)
     }
 
+    public func readReceipts(folder: URL) -> [ReceiptEntry] {
+        readJSON(folder.appendingPathComponent(Self.receiptsJSON), backup: "receipts.json.bak") { data in
+            try JobCodec.decodeReceipts(data)
+        } ?? []
+    }
+
+    public func writeReceipts(_ entries: [ReceiptEntry], to folder: URL) throws {
+        try writeJSON(try JobCodec.encodeReceipts(entries), name: Self.receiptsJSON, in: folder)
+    }
+
+    public func readEquipment(folder: URL) -> [EquipmentItem] {
+        readJSON(folder.appendingPathComponent(Self.equipmentJSON), backup: "equipment.json.bak") { data in
+            try JobCodec.decodeEquipment(data)
+        } ?? []
+    }
+
+    public func writeEquipment(_ items: [EquipmentItem], to folder: URL) throws {
+        try writeJSON(try JobCodec.encodeEquipment(items), name: Self.equipmentJSON, in: folder)
+    }
+
     public func hasSignatures(in folder: URL) -> Bool {
         let client = folder.appendingPathComponent(Self.clientSignature)
         let technician = folder.appendingPathComponent(Self.technicianSignature)
@@ -258,13 +301,14 @@ public struct JobStore: Sendable {
         case .photo: return folder.appendingPathComponent(Self.photos, isDirectory: true)
         case .video: return folder.appendingPathComponent(Self.videos, isDirectory: true)
         case .pdf: return folder.appendingPathComponent(Self.pdfs, isDirectory: true)
+        case .receipt: return folder.appendingPathComponent(Self.receipts, isDirectory: true)
         }
     }
 
     private func isProtected(_ name: String) -> Bool {
         if name.hasPrefix(".") || name.hasSuffix(".bak") { return true }
         switch name {
-        case Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.clientSignature, Self.technicianSignature:
+        case Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.receiptsJSON, Self.equipmentJSON, Self.clientSignature, Self.technicianSignature:
             return true
         default:
             return false
@@ -273,11 +317,11 @@ public struct JobStore: Sendable {
 
     private func latestActivity(_ folder: URL) -> Date {
         var latest = Date.distantPast
-        let names = [Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.clientSignature, Self.technicianSignature]
+        let names = [Self.jobJSON, Self.checklistJSON, Self.materialsJSON, Self.receiptsJSON, Self.equipmentJSON, Self.clientSignature, Self.technicianSignature]
         for name in names {
             latest = max(latest, modified(folder.appendingPathComponent(name)))
         }
-        for name in [Self.photos, Self.videos, Self.pdfs] {
+        for name in [Self.photos, Self.videos, Self.receipts, Self.pdfs] {
             latest = max(latest, modified(folder.appendingPathComponent(name)))
         }
         latest = max(latest, modified(folder))
@@ -307,6 +351,11 @@ public struct JobStore: Sendable {
 
     private func writeData(_ data: Data, name: String, in folder: URL) throws {
         let dest = folder.appendingPathComponent(name)
+        if fileManager.fileExists(atPath: dest.path) {
+            let bak = folder.appendingPathComponent(name + ".bak")
+            try? fileManager.removeItem(at: bak)
+            try? fileManager.copyItem(at: dest, to: bak)
+        }
         let tmp = folder.appendingPathComponent(name + ".tmp")
         try data.write(to: tmp, options: .atomic)
         try replaceFile(dest, with: tmp)
@@ -335,7 +384,7 @@ public struct JobStore: Sendable {
     }
 
     private func ensureChildren(_ folder: URL) throws {
-        for name in [Self.photos, Self.videos, Self.pdfs] {
+        for name in [Self.photos, Self.videos, Self.receipts, Self.pdfs] {
             try fileManager.createDirectory(at: folder.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true)
         }
         let nomedia = folder.appendingPathComponent(".nomedia")

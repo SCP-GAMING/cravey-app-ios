@@ -40,6 +40,19 @@ public struct RewriteItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct ReportPhoto: Codable, Equatable, Sendable, Identifiable {
+    public var fileName: String
+    public var tag: String?
+    public var caption: String
+    public var id: String { fileName }
+
+    public init(fileName: String = "", tag: String? = nil, caption: String = "") {
+        self.fileName = fileName
+        self.tag = tag
+        self.caption = caption
+    }
+}
+
 /// The paperwork stored in `job.json`. Field names match the Android file.
 public struct JobDraft: Codable, Equatable, Sendable {
     public var version: Int
@@ -47,11 +60,16 @@ public struct JobDraft: Codable, Equatable, Sendable {
     public var folderName: String
     public var cityState: String
     public var customerName: String
+    public var customerAddress: String
+    public var customerPhone: String
     public var technician1: String
     public var technician2: String
     public var reportDate: String
     public var problems: [ProblemEntry]
     public var rewrites: [RewriteItem]
+    public var reportPhotos: [ReportPhoto]
+    /// Absent on jobs saved before statuses existed. Never inferred.
+    public var status: String?
 
     public init(
         version: Int = 1,
@@ -59,22 +77,73 @@ public struct JobDraft: Codable, Equatable, Sendable {
         folderName: String = "",
         cityState: String = "",
         customerName: String = "",
+        customerAddress: String = "",
+        customerPhone: String = "",
         technician1: String = "",
         technician2: String = "",
         reportDate: String = "",
         problems: [ProblemEntry] = [],
-        rewrites: [RewriteItem] = []
+        rewrites: [RewriteItem] = [],
+        reportPhotos: [ReportPhoto] = [],
+        status: String? = nil
     ) {
         self.version = version
         self.workOrder = workOrder
         self.folderName = folderName
         self.cityState = cityState
         self.customerName = customerName
+        self.customerAddress = customerAddress
+        self.customerPhone = customerPhone
         self.technician1 = technician1
         self.technician2 = technician2
         self.reportDate = reportDate
         self.problems = problems
         self.rewrites = rewrites
+        self.reportPhotos = reportPhotos
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, workOrder, folderName, cityState, customerName, customerAddress, customerPhone
+        case technician1, technician2, reportDate, problems, rewrites, reportPhotos, status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        workOrder = try container.decodeIfPresent(String.self, forKey: .workOrder) ?? ""
+        folderName = try container.decodeIfPresent(String.self, forKey: .folderName) ?? ""
+        cityState = try container.decodeIfPresent(String.self, forKey: .cityState) ?? ""
+        customerName = try container.decodeIfPresent(String.self, forKey: .customerName) ?? ""
+        customerAddress = try container.decodeIfPresent(String.self, forKey: .customerAddress) ?? ""
+        customerPhone = try container.decodeIfPresent(String.self, forKey: .customerPhone) ?? ""
+        technician1 = try container.decodeIfPresent(String.self, forKey: .technician1) ?? ""
+        technician2 = try container.decodeIfPresent(String.self, forKey: .technician2) ?? ""
+        reportDate = try container.decodeIfPresent(String.self, forKey: .reportDate) ?? ""
+        problems = try container.decodeIfPresent([ProblemEntry].self, forKey: .problems) ?? []
+        rewrites = try container.decodeIfPresent([RewriteItem].self, forKey: .rewrites) ?? []
+        reportPhotos = try container.decodeIfPresent([ReportPhoto].self, forKey: .reportPhotos) ?? []
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(workOrder, forKey: .workOrder)
+        try container.encode(folderName, forKey: .folderName)
+        try container.encode(cityState, forKey: .cityState)
+        try container.encode(customerName, forKey: .customerName)
+        try container.encode(customerAddress, forKey: .customerAddress)
+        try container.encode(customerPhone, forKey: .customerPhone)
+        try container.encode(technician1, forKey: .technician1)
+        try container.encode(technician2, forKey: .technician2)
+        try container.encode(reportDate, forKey: .reportDate)
+        try container.encode(problems, forKey: .problems)
+        try container.encode(rewrites, forKey: .rewrites)
+        try container.encode(reportPhotos, forKey: .reportPhotos)
+        if let status = JobStatuses.parse(status) {
+            try container.encode(status, forKey: .status)
+        }
     }
 
     public func normalized(today: Date = Date(), newID: () -> String = { UUID().uuidString }) -> JobDraft {
@@ -90,6 +159,9 @@ public struct JobDraft: Codable, Equatable, Sendable {
             if row.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { row.id = newID() }
             return row
         }
+        copy.customerPhone = PhoneNumbers.filterTyped(customerPhone)
+        copy.reportPhotos = cleanedReportPhotos(reportPhotos)
+        copy.status = JobStatuses.parse(status)
         copy.problems = problemsFixed.isEmpty ? [ProblemEntry(id: newID())] : problemsFixed
         let rewritesFixed = rewrites.map { item -> RewriteItem in
             var row = item
@@ -103,7 +175,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
 
 public func todayLabel(_ date: Date = Date()) -> String {
     let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US")
+    formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "MMMM d, yyyy"
     return formatter.string(from: date)
 }
@@ -172,15 +244,45 @@ public func materialsProgress(_ file: MaterialsFile) -> String {
 }
 
 public enum JobCodec {
-    public static func encode(_ draft: JobDraft) throws -> Data {
+    /// Writes the draft and keeps top-level keys already in `previous` that this app does not model.
+    /// A missing status is left out of the file.
+    public static func encode(_ draft: JobDraft, previous: Data? = nil) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(draft)
+        let freshData = try encoder.encode(draft)
+        var fresh = try jsonObject(freshData)
+        if JobStatuses.parse(draft.status) == nil {
+            fresh.removeValue(forKey: "status")
+        } else if let status = JobStatuses.parse(draft.status) {
+            fresh["status"] = status
+        }
+        var merged = fresh
+        if let previous, let prior = try? jsonObject(previous) {
+            merged = prior
+            for (key, value) in fresh {
+                merged[key] = value
+            }
+            if JobStatuses.parse(draft.status) == nil {
+                merged.removeValue(forKey: "status")
+            }
+        }
+        let out = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys])
+        if let text = String(data: out, encoding: .utf8), !text.hasSuffix("\n") {
+            return Data((text + "\n").utf8)
+        }
+        return out
     }
 
     public static func decode(_ data: Data) throws -> JobDraft {
-        let decoder = JSONDecoder()
-        return try decoder.decode(JobDraft.self, from: data).normalized()
+        try JSONDecoder().decode(JobDraft.self, from: data).normalized()
+    }
+
+    private static func jsonObject(_ data: Data) throws -> [String: Any] {
+        let object = try JSONSerialization.jsonObject(with: data)
+        guard let dictionary = object as? [String: Any] else {
+            throw JobStoreError.missingFolder
+        }
+        return dictionary
     }
 
     /// Writes the checklist as it is, including a blank line still being typed.

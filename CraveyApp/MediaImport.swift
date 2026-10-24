@@ -1,5 +1,6 @@
 import AudioToolbox
 import AVFoundation
+import CoreImage
 import CoreVideo
 import CraveyCore
 import UIKit
@@ -17,9 +18,12 @@ enum MediaError: LocalizedError {
 }
 
 enum MediaImport {
-    static func jpegData(from image: UIImage) -> Data? {
+    static func jpegData(from image: UIImage, stamp lines: [String] = [], verySmall: Bool = true) -> Data? {
         let longEdge = CGFloat(MediaScale.photoLongEdge)
-        let fitted = image.fitted(longEdge: longEdge)
+        var fitted = image.fitted(longEdge: longEdge)
+        if !lines.isEmpty {
+            fitted = stamp(fitted, lines: lines, verySmall: verySmall)
+        }
         var quality = CGFloat(MediaScale.photoJPEGQuality) / 100
         let floor = CGFloat(MediaScale.photoMinJPEGQuality) / 100
         var data = fitted.jpegData(compressionQuality: quality)
@@ -34,6 +38,7 @@ enum MediaImport {
     static func compressVideo(
         at source: URL,
         to dest: URL,
+        stamp: String = "",
         onProgress: @escaping (Double) -> Void
     ) async throws {
         let asset = AVURLAsset(url: source)
@@ -67,6 +72,7 @@ enum MediaImport {
                 render: render,
                 duration: duration,
                 dest: dest,
+                stamp: stamp,
                 heAAC: true,
                 onProgress: onProgress
             )
@@ -81,6 +87,7 @@ enum MediaImport {
                 render: render,
                 duration: duration,
                 dest: dest,
+                stamp: stamp,
                 heAAC: false,
                 onProgress: onProgress
             )
@@ -97,17 +104,20 @@ enum MediaImport {
         render: CGSize,
         duration: CMTime,
         dest: URL,
+        stamp: String,
         heAAC: Bool,
         onProgress: @escaping (Double) -> Void
     ) async throws {
         let reader = try AVAssetReader(asset: asset)
         let writer = try AVAssetWriter(outputURL: dest, fileType: .mp4)
         let composition = videoComposition(
+            asset: asset,
             track: videoTrack,
             transform: transform,
             natural: natural,
             render: render,
-            duration: duration
+            duration: duration,
+            stamp: stamp
         )
         let videoOutput = AVAssetReaderVideoCompositionOutput(videoTracks: [videoTrack], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
@@ -200,7 +210,55 @@ enum MediaImport {
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoAllowFrameReorderingKey: false,
             ],
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
         ]
+    }
+
+    /// Burns the same bottom-right chip Android draws, using the photo's short edge.
+    static func stamp(_ image: UIImage, lines: [String], verySmall: Bool) -> UIImage {
+        let clean = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if clean.isEmpty { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(at: .zero)
+            let shortEdge = min(image.size.width, image.size.height)
+            var textPx = min(max(shortEdge * (verySmall ? 0.022 : 0.032), 14), verySmall ? 32 : 48)
+            let maxWidth = image.size.width * (verySmall ? 0.46 : 0.72)
+            let font = UIFont.boldSystemFont(ofSize: textPx)
+            while clean.contains(where: { ($0 as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: textPx)]).width + textPx > maxWidth }) && textPx > 8 {
+                textPx *= 0.9
+            }
+            let paint = UIFont.boldSystemFont(ofSize: textPx)
+            let padX = textPx * 0.55
+            let padY = textPx * 0.38
+            let lineHeight = paint.lineHeight * 1.08
+            let textWidth = clean.map { ($0 as NSString).size(withAttributes: [.font: paint]).width }.max() ?? 0
+            let width = max(1, textWidth + padX * 2)
+            let height = max(1, padY * 2 + lineHeight * CGFloat(clean.count))
+            let margin = shortEdge * 0.018
+            let left = image.size.width - margin - width
+            let top = image.size.height - margin - height
+            let rect = CGRect(x: left, y: top, width: width, height: height)
+            UIColor(white: 0.08, alpha: 158 / 255).setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: textPx * 0.35).fill()
+            var baseline = top + padY
+            for line in clean {
+                let size = (line as NSString).size(withAttributes: [.font: paint])
+                (line as NSString).draw(at: CGPoint(x: left + width - padX - size.width, y: baseline), withAttributes: [
+                    .font: paint,
+                    .foregroundColor: UIColor.white,
+                ])
+                baseline += lineHeight
+            }
+            _ = font
+        }
     }
 
     private static func audioReadSettings() -> [String: Any] {
@@ -229,22 +287,71 @@ enum MediaImport {
     }
 
     private static func videoComposition(
+        asset: AVURLAsset,
         track: AVAssetTrack,
         transform: CGAffineTransform,
         natural: CGSize,
         render: CGSize,
-        duration: CMTime
-    ) -> AVMutableVideoComposition {
-        let composition = AVMutableVideoComposition()
+        duration: CMTime,
+        stamp: String
+    ) -> AVVideoComposition {
+        let chip = stampChip(stamp, canvas: render)
+        let composition = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
+            let source = request.sourceImage
+            let oriented = source.transformed(by: transform)
+            let box = oriented.extent
+            let scale = min(render.width / max(box.width, 1), render.height / max(box.height, 1))
+            var frame = oriented.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let fitted = frame.extent
+            frame = frame.transformed(by: CGAffineTransform(
+                translationX: (render.width - fitted.width) / 2 - fitted.origin.x,
+                translationY: (render.height - fitted.height) / 2 - fitted.origin.y
+            ))
+            // Rec. 709 writer tags plus a Core Image working-space render. iOS 16 has no
+            // CIToneMapHeadroom, so HDR/Dolby Vision is flattened through this path.
+            frame = frame.applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+            ])
+            if let chip {
+                let placed = chip.transformed(by: CGAffineTransform(
+                    translationX: render.width - chip.extent.width - render.width * 0.03,
+                    translationY: render.height * 0.03
+                ))
+                frame = placed.composited(over: frame)
+            }
+            request.finish(with: frame, context: nil)
+        })
         composition.renderSize = render
         composition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(MediaScale.videoFrameRate))
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-        layer.setTransform(fitTransform(natural: natural, preferred: transform, render: render), at: .zero)
-        instruction.layerInstructions = [layer]
-        composition.instructions = [instruction]
+        _ = track
+        _ = natural
+        _ = duration
         return composition
+    }
+
+    private static func stampChip(_ text: String, canvas: CGSize) -> CIImage? {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if line.isEmpty { return nil }
+        let shortEdge = min(canvas.width, canvas.height)
+        var textPx = min(max(shortEdge * 0.022, 14), 32)
+        let font = UIFont.boldSystemFont(ofSize: textPx)
+        let size = (line as NSString).size(withAttributes: [.font: font])
+        let padX = textPx * 0.55
+        let padY = textPx * 0.38
+        let width = size.width + padX * 2
+        let height = font.lineHeight * 1.08 + padY * 2
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format)
+        let ui = renderer.image { _ in
+            UIColor(white: 0.08, alpha: 158 / 255).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerRadius: textPx * 0.35).fill()
+            (line as NSString).draw(at: CGPoint(x: padX, y: padY), withAttributes: [.font: font, .foregroundColor: UIColor.white])
+        }
+        guard let cg = ui.cgImage else { return nil }
+        return CIImage(cgImage: cg)
     }
 
     private static func fitTransform(natural: CGSize, preferred: CGAffineTransform, render: CGSize) -> CGAffineTransform {

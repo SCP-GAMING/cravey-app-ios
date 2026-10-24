@@ -8,14 +8,31 @@ enum PdfDocuments {
         let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_WorkOrder.pdf")
         try PdfPainter(logo: logo).render(to: dest) { session in
             session.newPage()
-            session.drawBanner(title: "SERVICE REPORT", shortTitle: "Service report", draft: draft, firstPage: true)
+            session.drawBanner(title: "Service report", shortTitle: "Service report", draft: draft, firstPage: true)
             session.drawInfoGrid(draft)
             session.drawKicker("WORK PERFORMED")
             session.drawWorkTable(draft)
+            session.drawReportPhotos(draft.reportPhotos, folder: folder)
             session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
             session.drawSignature(note: nil, signatureLabel: "Technician signature", date: draft.reportDate)
         }
         try refreshSignatures(draft: draft, folder: folder, logo: logo)
+        return dest
+    }
+
+    static func writeEquipment(draft: JobDraft, folder: URL, logo: UIImage?, items: [EquipmentItem]) throws -> URL {
+        let rows = printableEquipment(items)
+        if rows.isEmpty { throw PdfError.emptyEquipment }
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Equipment.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Equipment report", shortTitle: "Equipment report", draft: draft, firstPage: true)
+            session.drawInfoGrid(draft)
+            session.drawKicker("EQUIPMENT USED")
+            session.drawEquipmentTable(rows)
+            session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
+            session.drawSignature(note: nil, signatureLabel: "Technician signature", date: draft.reportDate)
+        }
         return dest
     }
 
@@ -93,8 +110,12 @@ enum PdfDocuments {
 
 private enum PdfError: LocalizedError {
     case tooLong
+    case emptyEquipment
     var errorDescription: String? {
-        "This PDF would be more than 40 pages. Shorten the notes and try again."
+        switch self {
+        case .tooLong: return "This PDF would be more than 40 pages. Shorten the notes and try again."
+        case .emptyEquipment: return equipmentEmptyMessage
+        }
     }
 }
 
@@ -256,6 +277,7 @@ private final class PdfPainter {
         let rows = [
             ("City & state", draft.cityState),
             ("Customer", draft.customerName),
+            ("Address", draft.customerAddress),
             ("Technician 1", draft.technician1),
             ("Technician 2", draft.technician2),
         ]
@@ -302,6 +324,61 @@ private final class PdfPainter {
         ensure(22)
         draw(text, x: margin, baseline: y + 11, font: kickerFont, color: rust, kern: 0.8)
         y += 18
+    }
+
+    func drawEquipmentTable(_ rows: [EquipmentItem]) {
+        let left = margin
+        let width = contentWidth()
+        let columns = [width * 0.40, width * 0.22, width * 0.38]
+        drawTableHeader(left: left, columns: columns, labels: ["EQUIPMENT USED", "DURATION", "NOTES"])
+        for (index, item) in rows.enumerated() {
+            let texts = [item.equipment, item.duration, item.notes]
+            let wrapped = zip(texts, columns).map { text, column in
+                text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? []
+                    : TextLayout.wrap(text, maxWidth: column - 12) { measure($0, font: bodyFont) }
+            }
+            let total = texts.indices.map { column in
+                TextLayout.fieldLineCount(texts[column], maxWidth: columns[column] - 12, minLines: minLines) {
+                    measure($0, font: bodyFont)
+                }
+            }.max() ?? minLines
+            drawRow(left: left, columns: columns, wrapped: wrapped, totalLines: total, shaded: index % 2 == 1)
+        }
+    }
+
+    func drawReportPhotos(_ photos: [ReportPhoto], folder: URL) {
+        let ready = cleanedReportPhotos(photos).filter {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("Photos/\($0.fileName)").path)
+        }
+        if ready.isEmpty { return }
+        drawKicker("PHOTOS")
+        let cell = (contentWidth() - 12) / 2
+        let frameH = cell * 0.75
+        var index = 0
+        while index < ready.count {
+            let row = Array(ready[index..<min(index + 2, ready.count)])
+            ensure(frameH + 48)
+            let top = y
+            for (offset, photo) in row.enumerated() {
+                let left = margin + CGFloat(offset) * (cell + 12)
+                if let image = UIImage(contentsOfFile: folder.appendingPathComponent("Photos/\(photo.fileName)").path) {
+                    let fitted = image.fitted(longEdge: 1200)
+                    fitted.draw(in: CGRect(x: left, y: top, width: cell, height: frameH))
+                }
+                var textY = top + frameH + 14
+                if let tag = photo.tag {
+                    draw(tag, x: left, baseline: textY, font: labelFont, color: ink)
+                    textY += 12
+                }
+                let caption = sanitizeReportCaption(photo.caption)
+                if !caption.isEmpty {
+                    draw(caption, x: left, baseline: textY, font: labelFont, color: ink)
+                }
+            }
+            y = top + frameH + 48
+            index += 2
+        }
     }
 
     func drawWorkTable(_ draft: JobDraft) {
@@ -402,13 +479,12 @@ private final class PdfPainter {
         y += 8
     }
 
-    private func drawTableHeader(left: CGFloat, columns: [CGFloat]) {
+    private func drawTableHeader(left: CGFloat, columns: [CGFloat], labels: [String] = ["COMPLAINT / PROBLEM", "NOTES", "SOLUTION"]) {
         let height: CGFloat = 22
         ensure(height + bodyLine)
         let top = y
         let right = left + columns.reduce(0, +)
         fill(CGRect(x: left, y: top, width: right - left, height: height), color: navy)
-        let labels = ["COMPLAINT / PROBLEM", "NOTES", "SOLUTION"]
         var x = left
         for (index, label) in labels.enumerated() {
             let fitted = TextLayout.ellipsize(label, maxWidth: columns[index] - 10) { measure($0, font: tableHeaderFont) }
@@ -640,4 +716,75 @@ private final class PdfPainter {
     private var valueFont: UIFont { .systemFont(ofSize: 12) }
     private var tableHeaderFont: UIFont { .boldSystemFont(ofSize: 8.5) }
     private var footerFont: UIFont { .systemFont(ofSize: 8) }
+}
+
+enum WeeklyPdf {
+    static func write(schedule: Bool, planner: PlannerFile, jobs: [JobSummary], store: JobStore, logo: UIImage?) throws -> URL {
+        let dest = SupportFiles.caches().appendingPathComponent(schedule ? "WeeklySchedule.pdf" : "WeeklyMaterials.pdf")
+        let page = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let renderer = UIGraphicsPDFRenderer(bounds: page)
+        let body = UIFont.systemFont(ofSize: 11)
+        let head = UIFont.boldSystemFont(ofSize: 16)
+        try renderer.writePDF(to: dest) { ctx in
+            ctx.beginPage()
+            UIColor(red: 31 / 255, green: 58 / 255, blue: 77 / 255, alpha: 1).setFill()
+            ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 612, height: 78))
+            UIColor(red: 110 / 255, green: 46 / 255, blue: 28 / 255, alpha: 1).setFill()
+            ctx.cgContext.fill(CGRect(x: 0, y: 78, width: 612, height: 4))
+            let title = schedule ? "Weekly schedule" : "Weekly materials"
+            (title as NSString).draw(at: CGPoint(x: 40, y: 28), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 18), .foregroundColor: UIColor.white])
+            var y: CGFloat = 110
+            func line(_ text: String, bold: Bool = false) {
+                if y > 740 {
+                    ("Page" as NSString).draw(at: CGPoint(x: 500, y: 760), withAttributes: [.font: UIFont.systemFont(ofSize: 8)])
+                    ctx.beginPage()
+                    y = 48
+                }
+                (text as NSString).draw(at: CGPoint(x: 40, y: y), withAttributes: [.font: bold ? head : body, .foregroundColor: UIColor.black])
+                y += bold ? 22 : 16
+            }
+            for day in PlanDay.allCases {
+                line(day.label, bold: true)
+                let items = planner.entries.filter { PlanDay.fromStored($0.day) == day }
+                if items.isEmpty { line(schedule ? "Nothing planned" : "Nothing planned") }
+                for entry in items {
+                    let job = jobs.first { sameWorkOrder($0.workOrder, entry.workOrder) }
+                    if schedule {
+                        let who = [job?.customerName, job?.customerAddress].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        line("\(entry.workOrder)  \(who)")
+                        if let phone = job.flatMap({ storeDraftPhone(store, $0.folder) }), !phone.isEmpty {
+                            line(phone)
+                        }
+                    } else {
+                        line(entry.workOrder)
+                        if let folder = job?.folder {
+                            let materials = store.readMaterials(folder: folder)
+                            if materials.items.allSatisfy({ $0.text.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                                line("No materials listed")
+                            }
+                            for item in materials.items where !item.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                                line((item.picked ? "☑ " : "☐ ") + item.text)
+                            }
+                            if !materials.notes.isEmpty { line(materials.notes) }
+                        } else {
+                            line("No job started yet")
+                        }
+                    }
+                }
+            }
+            if !schedule == false {
+                let waiting = planner.entries.filter { PlanDay.fromStored($0.day) == nil }
+                if !waiting.isEmpty {
+                    line("Not scheduled yet", bold: true)
+                    for entry in waiting { line(entry.workOrder) }
+                }
+            }
+            _ = logo
+        }
+        return dest
+    }
+
+    private static func storeDraftPhone(_ store: JobStore, _ folder: URL) -> String? {
+        (try? store.read(folder: folder))?.customerPhone
+    }
 }

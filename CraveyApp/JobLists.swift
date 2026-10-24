@@ -287,10 +287,11 @@ enum OrientationLock {
     }
 
     static func unlock() {
-        request(.allButUpsideDown)
+        request(.portrait)
     }
 
     private static func request(_ mask: UIInterfaceOrientationMask) {
+        AppDelegate.orientation = mask
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let preferences = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
         scene.requestGeometryUpdate(preferences)

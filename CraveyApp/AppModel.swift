@@ -1,5 +1,6 @@
 import CraveyCore
 import Foundation
+import Photos
 import SwiftUI
 import UIKit
 
@@ -21,19 +22,56 @@ final class AppModel: ObservableObject {
     @Published var previewURL: URL?
     @Published var checklist: [ChecklistItem] = []
     @Published var materials = MaterialsFile()
+    @Published var receipts: [ReceiptEntry] = []
+    @Published var equipment: [EquipmentItem] = []
+    @Published var themeMode = "light"
+    @Published var showImporter = false
+    @Published var exportURL: URL?
+    @Published var jobMenu: JobSummary?
     @Published var signaturesSaved = false
     @Published var hidesCompanyLine = false
     @Published var confirmSelectedDelete = false
+    @Published var searchRecords: [String: JobSearchRecord] = [:]
+    @Published var importedFlags: [String: Bool] = [:]
+    @Published var pdfReady: PdfReady?
+    @Published var fileMenu: SavedFile?
+    @Published var moveQueue: [SavedFile] = []
+    @Published var showMovePicker = false
+    @Published var saveQueue: [URL] = []
+    @Published var showSaveSheet = false
+    @Published var showGalleryNotice = false
+    @Published var dontShowGalleryNotice = false
+    @Published var addressChoices: [GeoHit] = []
+    @Published var renameJobTarget: JobSummary?
+    @Published var renameJobText = ""
+    @Published var receiptsFromOverview = false
+    @Published var reportPicker = false
+    @Published var pendingDirections: [(String, URL)] = []
+    @Published var fileMenuIncludesShare = false
+    @Published var receiptEditing: String?
+    @Published var moveTarget: JobSummary?
+    @Published var exportURLs: [URL]?
+    @Published var showArchiveLink = false
+    @Published var importedMovable = 0
+    @Published var pendingImport: PendingZip?
+    @Published var importedDone = false
+    @Published var homeGeocodeStatus = "none"
+    @Published var pendingReplaceName: String?
+    @Published var pendingReplaceHit: GeoHit?
+    @Published var clearPlannerFields = false
 
     let store: JobStore
-    private var folder: URL?
+    let planner: PlannerModel
+    let mileageLog: MileageModel
+    let network = NetworkMonitor()
+    var folder: URL?
     private var saveTask: Task<Void, Never>?
     private var checklistTask: Task<Void, Never>?
     private var materialsTask: Task<Void, Never>?
     private var saveToken = 0
     private var checklistToken = 0
     private var materialsToken = 0
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
 
     init(store: JobStore? = nil, defaults: UserDefaults = .standard) {
         if let store {
@@ -43,6 +81,51 @@ final class AppModel: ObservableObject {
             self.store = JobStore(root: documents.appendingPathComponent("FieldJobKit", isDirectory: true))
         }
         self.defaults = defaults
+        let support = SupportFiles.directory()
+        planner = PlannerModel(directory: support)
+        mileageLog = MileageModel(directory: support)
+        themeMode = defaults.string(forKey: "theme_mode") ?? "light"
+        homeGeocodeStatus = defaults.string(forKey: "home_geocode_status") ?? "none"
+        cleanupIncoming()
+    }
+
+    func acceptFoundPin(name: String, hit: GeoHit, replacing: Bool) {
+        let existed = planner.file.entries.contains { sameWorkOrder($0.workOrder, name) }
+        if existed && !replacing {
+            pendingReplaceName = name
+            pendingReplaceHit = hit
+            return
+        }
+        planner.upsert(PlannerEntry(workOrder: name, address: hit.label, lat: hit.lat, lng: hit.lng), replacingDay: false)
+        if !existed { notice = "Added \(name) to the map." }
+        pendingReplaceName = nil
+        pendingReplaceHit = nil
+        clearPlannerFields = true
+    }
+
+    func currentReceiptStamp() -> [String] {
+        receiptStampLines(
+            workOrder: draft.workOrder,
+            customer: draft.customerName,
+            cityState: draft.cityState,
+            date: draft.reportDate,
+            technician1: draft.technician1,
+            technician2: draft.technician2
+        )
+    }
+
+    private func cleanupIncoming() {
+        for job in store.listJobs() {
+            let imported = job.folder.appendingPathComponent("Imported")
+            guard let children = try? FileManager.default.contentsOfDirectory(at: imported, includingPropertiesForKeys: nil) else { continue }
+            for child in children where child.lastPathComponent.hasPrefix(JobImportRules.incomingPrefix) {
+                try? FileManager.default.removeItem(at: child)
+            }
+            let marker = job.folder.appendingPathComponent(".import_incomplete")
+            if FileManager.default.fileExists(atPath: marker.path) {
+                try? store.deleteJob(job.folder)
+            }
+        }
     }
 
     var folderURL: URL? { folder }
@@ -50,13 +133,35 @@ final class AppModel: ObservableObject {
     func resumeLastJobIfNeeded() {
         refreshJobs()
         guard path.isEmpty, let saved = defaults.string(forKey: JobStore.currentJobKey) else { return }
-        let url = URL(fileURLWithPath: saved)
+        let url = resolvedJobPath(saved)
         guard store.isManagedJobFolder(url) else { return }
         open(folder: url)
     }
 
     func refreshJobs() {
         jobs = store.listJobs()
+        var records: [String: JobSearchRecord] = [:]
+        var flags: [String: Bool] = [:]
+        for job in jobs {
+            let draft = (try? store.read(folder: job.folder)) ?? JobDraft(workOrder: job.workOrder, folderName: job.folder.lastPathComponent)
+            records[job.folder.path] = JobSearch.fromParts(
+                draft: draft,
+                checklist: store.readChecklist(folder: job.folder),
+                materials: store.readMaterials(folder: job.folder),
+                receipts: store.readReceipts(folder: job.folder)
+            )
+            flags[job.folder.path] = showImportedPill(
+                movable: movableArchiveCount(job.folder),
+                review: readReview(job.folder)
+            )
+        }
+        searchRecords = records
+        importedFlags = flags
+    }
+
+    func onForeground() {
+        planner.checkSunday()
+        flushSave()
     }
 
     func startJob(_ raw: String) {
@@ -68,6 +173,12 @@ final class AppModel: ObservableObject {
         do {
             let existing = store.findJob(folderName: name)
             let opened = try existing ?? store.createJob(folderName: name)
+            if existing == nil {
+                var created = try store.read(folder: opened)
+                created.technician1 = defaults.string(forKey: "tech_name_1") ?? ""
+                created.technician2 = defaults.string(forKey: "tech_name_2") ?? ""
+                try store.write(created, to: opened)
+            }
             open(folder: opened)
             notice = existing == nil ? "Job folder created." : "Opened the existing job."
         } catch {
@@ -219,19 +330,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func importImages(_ images: [UIImage]) {
+    func generateEquipment() {
+        generate(label: "Creating the equipment PDF…") { folder, snapshot, logo in
+            let items = self.store.readEquipment(folder: folder)
+            return try PdfDocuments.writeEquipment(draft: snapshot, folder: folder, logo: logo, items: items)
+        }
+    }
+
+    func importImages(_ images: [UIImage], stamp: [String] = [], kind: MediaKind = .photo) {
         guard let folder, busy == nil else { return }
         busy = "Compressing photos…"
-        let directory = store.directory(for: .photo, in: folder)
+        let directory = store.directory(for: kind, in: folder)
+        let prefix = kind == .receipt ? "receipt" : "photo"
         Task {
             var saved = 0
             var failed = 0
             for image in images {
-                guard let data = MediaImport.jpegData(from: image) else {
+                guard let data = MediaImport.jpegData(from: image, stamp: stamp, verySmall: kind != .receipt) else {
                     failed += 1
                     continue
                 }
-                let dest = store.uniqueFile(in: directory, fileName: "photo.jpg")
+                let dest = store.uniqueFile(in: directory, fileName: "\(prefix).jpg")
                 do {
                     try data.write(to: dest, options: .atomic)
                     saved += 1
@@ -245,17 +364,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func importVideo(at source: URL) {
-        guard let folder, busy == nil else { return }
+    func importVideo(at source: URL, stamped: Bool = false) {
+        guard let folder, busy == nil || busy == "Downloading video…" else { return }
         let accessed = source.startAccessingSecurityScopedResource()
         let directory = store.directory(for: .video, in: folder)
         let stamp = videoStamp.string(from: Date())
         let dest = store.uniqueFile(in: directory, fileName: compressedVideoStem("VID_\(stamp)") + ".mp4")
+        let overlay = stamped ? (draft.workOrder.isEmpty ? "Work order" : draft.workOrder) : ""
         busy = "Compressing video…"
         Task {
             defer { if accessed { source.stopAccessingSecurityScopedResource() } }
             do {
-                try await MediaImport.compressVideo(at: source, to: dest) { [weak self] fraction in
+                try await MediaImport.compressVideo(at: source, to: dest, stamp: overlay) { [weak self] fraction in
                     let percent = Int((fraction * 100).rounded())
                     self?.busy = "Compressing video… \(percent)%"
                 }
@@ -281,6 +401,7 @@ final class AppModel: ObservableObject {
                 path = NavigationPath()
             }
             try store.deleteJob(summary.folder)
+            planner.removePin(summary.workOrder)
             refreshJobs()
             notice = "Job deleted."
         } catch {
@@ -302,6 +423,7 @@ final class AppModel: ObservableObject {
         for file in files {
             do {
                 try store.deleteFile(file.url, in: folder)
+                forgetFile(named: file.name, kind: file.kind, in: folder)
                 removed += 1
             } catch {
                 failed += 1
@@ -323,6 +445,7 @@ final class AppModel: ObservableObject {
         filePendingDelete = nil
         do {
             try store.deleteFile(file.url, in: folder)
+            forgetFile(named: file.name, kind: file.kind, in: folder)
             selected.remove(file.url.path)
             reloadMedia()
         } catch {
@@ -335,6 +458,21 @@ final class AppModel: ObservableObject {
         filePendingRename = nil
         do {
             let updated = try store.rename(file.url, in: folder, to: renameText)
+            if file.kind == .receipt {
+                var entries = store.readReceipts(folder: folder)
+                if let index = entries.firstIndex(where: { $0.fileName == file.name }) {
+                    entries[index].fileName = updated.lastPathComponent
+                    try store.writeReceipts(entries, to: folder)
+                    receipts = entries
+                }
+            }
+            if file.kind == .photo {
+                updateDraft { draft in
+                    for index in draft.reportPhotos.indices where draft.reportPhotos[index].fileName == file.name {
+                        draft.reportPhotos[index].fileName = updated.lastPathComponent
+                    }
+                }
+            }
             if selected.remove(file.url.path) != nil {
                 selected.insert(updated.path)
             }
@@ -342,6 +480,37 @@ final class AppModel: ObservableObject {
         } catch {
             alertMessage = error.localizedDescription
         }
+    }
+
+    func chooseFileMenu(_ index: Int) {
+        guard let file = fileMenu else { return }
+        fileMenu = nil
+        var cursor = 0
+        func take(_ title: String) -> Bool {
+            if cursor == index { return true }
+            cursor += 1
+            return false
+        }
+        if take("Open") { previewURL = file.url; return }
+        if fileMenuIncludesShare {
+            if take("Share") { sharePayload = SharePayload(urls: [file.url]); return }
+            if take("Print") {
+                printFile(file.url, jobName: "\(draft.workOrder) - \(pdfKind(file.url))")
+                return
+            }
+        }
+        if take("Move") {
+            moveQueue = [file]
+            showMovePicker = true
+            return
+        }
+        if take("Save") { askSave(urls: [file.url]); return }
+        if take("Rename") {
+            renameText = file.name
+            filePendingRename = file
+            return
+        }
+        if take("Delete") { filePendingDelete = file }
     }
 
     func toggleSelected(_ file: SavedFile) {
@@ -366,7 +535,7 @@ final class AppModel: ObservableObject {
         flushSave()
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("\(folder.lastPathComponent).zip")
         do {
-            try ZipArchive.zip(folder: folder, to: dest)
+            try JobZip.exportJob(folder: folder, to: dest)
             sharePayload = SharePayload(urls: [dest])
         } catch {
             alertMessage = error.localizedDescription
@@ -375,8 +544,22 @@ final class AppModel: ObservableObject {
 
     func shortPath() -> String {
         guard let folder else { return "" }
-        return "On My iPhone / The Cravey App / FieldJobKit / \(folder.lastPathComponent)"
+        return "FieldJobKit/\(folder.lastPathComponent)"
     }
+
+    func saveJobZip() {
+        guard let folder else { return }
+        flushSave()
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("\(folder.lastPathComponent).zip")
+        do {
+            try JobZip.exportJob(folder: folder, to: dest)
+            askSave(urls: [dest])
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    func askImport() { showImporter = true }
 
     func absolutePath() -> String { folder?.path ?? "" }
 
@@ -386,19 +569,35 @@ final class AppModel: ObservableObject {
             draft = try store.read(folder: url)
             checklist = store.readChecklist(folder: url)
             materials = store.readMaterials(folder: url)
+            receipts = store.readReceipts(folder: url)
+            equipment = equipmentForScreen(store.readEquipment(folder: url))
             signaturesSaved = store.hasSignatures(in: url)
             folder = url
-            defaults.set(url.path, forKey: JobStore.currentJobKey)
-            selected = []
-            reloadMedia()
-            path = NavigationPath()
-            path.append(Route.job)
-        } catch {
+            defaults.set(relativeJobPath(url), forKey: JobStore.currentJobKey)
+        selected = []
+        reloadMedia()
+        path = NavigationPath()
+        path.append(Route.job)
+        refreshArchiveFlags()
+    }
+
+    func refreshArchiveFlags() {
+        guard let folder else {
+            showArchiveLink = false
+            importedMovable = 0
+            return
+        }
+        importedMovable = movableArchiveCount(folder)
+        let imported = folder.appendingPathComponent("Imported")
+        var isDir: ObjCBool = false
+        let exists = FileManager.default.fileExists(atPath: imported.path, isDirectory: &isDir)
+        showArchiveLink = exists && isDir.boolValue && importedMovable == 0
+    } catch {
             alertMessage = error.localizedDescription
         }
     }
 
-    private func reloadMedia() {
+    func reloadMedia() {
         guard let folder else {
             media = []
             return
@@ -475,10 +674,14 @@ final class AppModel: ObservableObject {
         let logo = UIImage(named: "Logo")
         Task {
             do {
-                _ = try write(folder, snapshot, logo)
+                let result = try write(folder, snapshot, logo)
                 reloadMedia()
                 busy = nil
-                notice = "PDF saved in this job."
+                pdfReady = PdfReady(
+                    url: result,
+                    body: "\(result.lastPathComponent) is in this job's PDFs folder.",
+                    jobName: "\(snapshot.workOrder) - \(pdfKind(result))"
+                )
                 if path.count > 1 { path.removeLast() }
             } catch {
                 busy = nil
@@ -496,6 +699,260 @@ enum Route: Hashable {
     case materials
     case signatures
     case legal
+    case settings
+    case planner
+    case mileage
+    case addTrip
+    case receiptsOverview
+    case receipts
+    case gallery
+    case equipment
+    case imported
+}
+
+extension AppModel {
+    func relativeJobPath(_ url: URL) -> String {
+        "FieldJobKit/\(url.lastPathComponent)"
+    }
+
+    func resolvedJobPath(_ saved: String) -> URL {
+        if saved.hasPrefix("/") { return URL(fileURLWithPath: saved) }
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return documents.appendingPathComponent(saved)
+    }
+
+    func openSettings() { path.append(Route.settings) }
+    func openPlanner() { path.append(Route.planner) }
+    func openMileage() { path.append(Route.mileage) }
+    func openAddTrip() { path.append(Route.addTrip) }
+    func openReceiptsOverview() { path.append(Route.receiptsOverview) }
+    func openReceipts() { path.append(Route.receipts) }
+    func openGallery() { path.append(Route.gallery) }
+    func openEquipment() { path.append(Route.equipment) }
+    func openImported() { path.append(Route.imported) }
+
+    func movableArchiveCount(_ folder: URL) -> Int {
+        let imported = folder.appendingPathComponent("Imported")
+        guard let enumerator = FileManager.default.enumerator(at: imported, includingPropertiesForKeys: [.isDirectoryKey]) else { return 0 }
+        var count = 0
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            if name.hasPrefix(".") || name.hasSuffix(".json") { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { continue }
+            let lower = name.lowercased()
+            if lower == "client_signature.png" || lower == "technician_signature.png" { continue }
+            count += 1
+        }
+        return count
+    }
+
+    func readReview(_ folder: URL) -> ImportReviewState? {
+        let url = folder.appendingPathComponent("Imported/review.json")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(ImportReviewState.self, from: data)
+    }
+
+    func markReviewed() {
+        guard let folder else { return }
+        let movable = movableArchiveCount(folder)
+        let state = ImportReviewState(hidden: true, movableAtReview: movable)
+        let dir = folder.appendingPathComponent("Imported", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: dir.appendingPathComponent("review.json"))
+        }
+        refreshJobs()
+        notice = "Marked reviewed."
+    }
+
+    private func pdfKind(_ url: URL) -> String {
+        let stem = url.deletingPathExtension().lastPathComponent
+        if stem.contains("WorkOrder") { return "Work order" }
+        if stem.contains("Rewrite") { return "Rewrite" }
+        if stem.contains("Checklist") { return "Checklist" }
+        if stem.contains("Materials") { return "Materials" }
+        if stem.contains("Equipment") { return "Equipment" }
+        if stem.contains("Signatures") { return "Signatures" }
+        if stem.contains("WeeklySchedule") { return "Weekly schedule" }
+        if stem.contains("WeeklyMaterials") { return "Weekly materials" }
+        return "PDF"
+    }
+
+    func buildWeekly(schedule: Bool) {
+        busy = schedule ? "Building weekly schedule PDF..." : "Building weekly materials PDF..."
+        let file = planner.file
+        let knownJobs = jobs
+        let jobStore = store
+        let logo = UIImage(named: "Logo")
+        Task {
+            do {
+                let url = try WeeklyPdf.write(schedule: schedule, planner: file, jobs: knownJobs, store: jobStore, logo: logo)
+                busy = nil
+                pdfReady = PdfReady(
+                    url: url,
+                    body: schedule ? "Weekly schedule PDF is ready." : "Weekly materials PDF is ready.",
+                    jobName: schedule ? "Weekly schedule" : "Weekly materials"
+                )
+            } catch {
+                busy = nil
+                alertMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func setStatus(_ status: String) {
+        updateDraft { $0.status = status }
+    }
+
+    func forgetFile(named name: String, kind: MediaKind, in folder: URL) {
+        if kind == .receipt {
+            var entries = store.readReceipts(folder: folder)
+            entries.removeAll { $0.fileName == name }
+            try? store.writeReceipts(entries, to: folder)
+            receipts = entries
+        }
+        if kind == .photo {
+            updateDraft { draft in
+                draft.reportPhotos = removeReportPhotos(draft.reportPhotos, names: [name])
+            }
+        }
+        if receiptEditing == name { receiptEditing = nil }
+    }
+
+    var addressPick: ((GeoHit) -> Void)?
+
+    func saveToPhotos() {
+        let urls = saveQueue
+        let mediaURLs = urls.filter { ["jpg", "jpeg", "png", "mp4"].contains($0.pathExtension.lowercased()) }
+        let rest = urls.filter { url in !mediaURLs.contains(url) }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    self.alertMessage = "Photos access is off for this app."
+                }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                for url in mediaURLs {
+                    let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.creationDate = date
+                    let type: PHAssetResourceType = url.pathExtension.lowercased() == "mp4" ? .video : .photo
+                    request.addResource(with: type, fileURL: url, options: nil)
+                }
+            }, completionHandler: { ok, error in
+                DispatchQueue.main.async {
+                    self.showSaveSheet = false
+                    if ok {
+                        self.notice = "Saved \(mediaURLs.count) files to Photos"
+                        if !rest.isEmpty { self.exportURLs = rest }
+                    } else {
+                        self.alertMessage = error?.localizedDescription ?? "Couldn't save those files."
+                    }
+                }
+            })
+        }
+    }
+
+    func shareReceiptCSV(_ rows: [OverviewReceipt]) {
+        var lines = ["date,workOrder,customer,vendor,category,amount,note,photoFileName"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        var total = 0
+        for row in rows {
+            let amount = row.cents.map { centsToPlain($0) } ?? ""
+            if let cents = row.cents { total += cents }
+            let cells = [row.date.map { formatter.string(from: $0) } ?? "", row.workOrder, row.customer, row.vendor, row.category, amount, row.note, row.fileName]
+            lines.append(cells.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }.joined(separator: ","))
+        }
+        lines.append("Total,,,,,,\(centsToPlain(total)),")
+        let url = SupportFiles.caches().appendingPathComponent("Receipts.csv")
+        try? lines.joined(separator: "\n").data(using: .utf8)?.write(to: url)
+        sharePayload = SharePayload(urls: [url])
+    }
+
+    func shareReceiptZip(_ rows: [OverviewReceipt]) {
+        let dest = SupportFiles.caches().appendingPathComponent("Receipts.zip")
+        var used = Set<String>()
+        var files: [(String, URL)] = []
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        for row in rows {
+            let day = row.date.map { formatter.string(from: $0) } ?? ""
+            let stem = receiptExportStem(date: day, workOrder: row.workOrder, vendor: row.vendor, cents: row.cents)
+            var name = stem + ".jpg"
+            var n = 2
+            while used.contains(name) {
+                name = "\(stem)-\(n).jpg"
+                n += 1
+            }
+            used.insert(name)
+            files.append((name, row.url))
+        }
+        do {
+            try JobZip.exportNamed(files: files, to: dest)
+            sharePayload = SharePayload(urls: [dest])
+        } catch {
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    func moveArchiveFile(_ url: URL) {
+        guard let folder else { return }
+        let name = url.lastPathComponent.lowercased()
+        let kind: MediaKind
+        if name.hasSuffix(".mp4") { kind = .video }
+        else if name.hasSuffix(".pdf") { kind = .pdf }
+        else if url.path.contains("/Receipts/") { kind = .receipt }
+        else { kind = .photo }
+        let dir = store.directory(for: kind, in: folder)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let destName = importedFileName(url.lastPathComponent) { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }
+        let dest = dir.appendingPathComponent(destName)
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) { throw JobStoreError.collision(destName) }
+            try FileManager.default.copyItem(at: url, to: dest)
+            let sourceSize = (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let destSize = (try dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+            if sourceSize != destSize { throw JobStoreError.collision(destName) }
+            try FileManager.default.removeItem(at: url)
+            if kind == .receipt {
+                var cursor = url.deletingLastPathComponent()
+                for _ in 0..<5 {
+                    if FileManager.default.fileExists(atPath: cursor.appendingPathComponent("receipts.json").path) {
+                        let transfer = transferReceipts(
+                            source: store.readReceipts(folder: cursor),
+                            destination: store.readReceipts(folder: folder),
+                            renamed: [(url.lastPathComponent, destName)]
+                        )
+                        try store.writeReceipts(transfer.source, to: cursor)
+                        try store.writeReceipts(transfer.destination, to: folder)
+                        receipts = transfer.destination
+                        break
+                    }
+                    cursor = cursor.deletingLastPathComponent()
+                }
+            }
+            reloadMedia()
+            refreshArchiveFlags()
+            refreshJobs()
+            notice = "Moved 1 file to \(draft.workOrder)."
+        } catch {
+            try? FileManager.default.removeItem(at: dest)
+            alertMessage = error.localizedDescription
+        }
+    }
+
+    var preferredScheme: ColorScheme? {
+        switch themeMode {
+        case "dark": return .dark
+        case "system": return nil
+        default: return .light
+        }
+    }
 }
 
 struct SharePayload: Identifiable {

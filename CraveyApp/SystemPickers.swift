@@ -20,6 +20,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
+        picker.cameraDevice = .rear
         picker.mediaTypes = mode == .photo ? ["public.image"] : ["public.movie"]
         picker.cameraCaptureMode = mode == .photo ? .photo : .video
         picker.videoQuality = .typeHigh
@@ -61,6 +62,27 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+struct ExportPicker: UIViewControllerRepresentable {
+    let urls: [URL]
+    var onDone: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onDone: (Bool) -> Void
+        init(onDone: @escaping (Bool) -> Void) { self.onDone = onDone }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onDone(false) }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { onDone(true) }
+    }
 }
 
 struct FilesPicker: UIViewControllerRepresentable {
@@ -148,18 +170,26 @@ final class SpeechSession: ObservableObject {
                     fail("Speech input isn't available on this phone.")
                     return
                 }
-                self.start(append: append, fail: fail)
+                AVAudioSession.sharedInstance().requestRecordPermission { allowed in
+                    DispatchQueue.main.async {
+                        guard allowed else {
+                            fail("Speech input isn't available on this phone.")
+                            return
+                        }
+                        self.start(append: append, fail: fail)
+                    }
+                }
             }
         }
     }
 
     private func start(append: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
-        guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+        guard let recognizer, recognizer.isAvailable else {
             fail("Speech input isn't available on this phone.")
             return
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
+        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
         request.shouldReportPartialResults = false
         self.request = request
         let session = AVAudioSession.sharedInstance()

@@ -26,6 +26,25 @@ struct WorkOrderView: View {
                 FieldButton(title: "Add another problem", prominent: false, enabled: model.busy == nil) {
                     model.updateDraft { $0.problems.append(ProblemEntry(id: UUID().uuidString)) }
                 }
+                FieldCard {
+                    Text("Photos on the report").font(.title3.weight(.semibold))
+                    MutedText(text: "Pick photos from this job to print on the service report. Up to 16.")
+                    FieldButton(title: "Add photos from this job", prominent: false, enabled: model.busy == nil) {
+                        model.reportPicker = true
+                    }
+                    ForEach(Array(model.draft.reportPhotos.enumerated()), id: \.element.fileName) { index, photo in
+                        HStack {
+                            Text(photo.fileName).lineLimit(1)
+                            Spacer()
+                            Button("Before") { model.updateDraft { draft in draft.reportPhotos[index].tag = toggleReportTag(current: photo.tag, tapped: "BEFORE") } }
+                            Button("After") { model.updateDraft { draft in draft.reportPhotos[index].tag = toggleReportTag(current: photo.tag, tapped: "AFTER") } }
+                            Button("Remove") { model.updateDraft { $0.reportPhotos.removeAll { $0.fileName == photo.fileName } } }
+                        }
+                        TextField("Caption", text: caption(photo.fileName))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+                .sheet(isPresented: $model.reportPicker) { ReportPhotoPicker() }
                 FieldButton(title: "Save work order PDF", enabled: model.busy == nil, action: model.generateWorkOrder)
             }
             .padding(20)
@@ -45,6 +64,18 @@ struct WorkOrderView: View {
                 model.updateDraft { draft in
                     guard let index = draft.problems.firstIndex(where: { $0.id == id }) else { return }
                     draft.problems[index][keyPath: keyPath] = newValue
+                }
+            }
+        )
+    }
+
+    private func caption(_ name: String) -> Binding<String> {
+        Binding(
+            get: { model.draft.reportPhotos.first { $0.fileName == name }?.caption ?? "" },
+            set: { newValue in
+                model.updateDraft { draft in
+                    guard let index = draft.reportPhotos.firstIndex(where: { $0.fileName == name }) else { return }
+                    draft.reportPhotos[index].caption = sanitizeReportCaption(newValue)
                 }
             }
         )
@@ -101,11 +132,57 @@ struct RewriteView: View {
     }
 }
 
+private struct ReportPhotoPicker: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var chosen: Set<String> = []
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                let photos = model.media.filter { $0.kind == .photo }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100))]) {
+                    ForEach(photos) { file in
+                        Button {
+                            if chosen.contains(file.name) { chosen.remove(file.name) } else if chosen.count < reportPhotoLimit { chosen.insert(file.name) }
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                FileThumb(url: file.url, kind: .photo).frame(height: 100)
+                                if chosen.contains(file.name) {
+                                    Image(systemName: "checkmark.circle.fill").padding(4)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("\(chosen.count) selected")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        model.updateDraft { draft in
+                            let existing = Dictionary(uniqueKeysWithValues: draft.reportPhotos.map { ($0.fileName, $0) })
+                            draft.reportPhotos = chosen.map { name in
+                                existing[name] ?? ReportPhoto(fileName: name, tag: nil, caption: "")
+                            }
+                        }
+                        model.reportPicker = false
+                    }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { model.reportPicker = false }
+                }
+            }
+        }
+        .onAppear { chosen = Set(model.draft.reportPhotos.map(\.fileName)) }
+    }
+}
+
 private struct HeaderSummary: View {
     let draft: JobDraft
     var body: some View {
         let people = [draft.technician1, draft.technician2].filter { !$0.isEmpty }.joined(separator: " · ")
-        let lines = [draft.cityState, draft.customerName, people, draft.reportDate].filter { !$0.isEmpty }
+        let lines = [draft.cityState, draft.customerName, draft.customerAddress, people, draft.reportDate].filter { !$0.isEmpty }
         return FieldCard {
             Text(draft.workOrder.isEmpty ? "Work order" : draft.workOrder).fontWeight(.semibold)
             if lines.isEmpty {

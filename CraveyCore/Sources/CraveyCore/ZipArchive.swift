@@ -17,10 +17,17 @@ public enum ZipArchive {
         if let enumerator = fileManager.enumerator(
             at: folder,
             includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
+            options: []
         ) {
             for case let url as URL in enumerator {
-                if url.lastPathComponent.hasSuffix(".tmp") { continue }
+                let base = url.lastPathComponent
+                if base == ".DS_Store" || base.hasPrefix("._") { continue }
+                if base.hasSuffix(".tmp") { continue }
+                let relativeCheck = url.path.replacingOccurrences(of: folder.path, with: "")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if relativeCheck == JobImportRules.archiveDir || relativeCheck.hasPrefix(JobImportRules.archiveDir + "/") {
+                    continue
+                }
                 let values = try url.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
                 let relative = url.path.replacingOccurrences(of: folder.path, with: "")
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))

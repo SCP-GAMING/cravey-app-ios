@@ -3,6 +3,8 @@ import Foundation
 public enum WorkOrderNames {
     private static let illegal = try! NSRegularExpression(pattern: "[\\\\/:*?\"<>|\\p{Cc}]")
 
+    public static func key(_ raw: String) -> String? { sanitize(raw) }
+
     public static func sanitize(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return nil }

@@ -1,6 +1,6 @@
 # The Cravey App for iOS
 
-SwiftUI app that follows the Android app. There is no account, no cloud, and no network call. Jobs stay in the app's Documents folder, which the Files app shows as **On My iPhone → The Cravey App → FieldJobKit**.
+SwiftUI app that follows the Android app, version 1.14.0 (build 44). There is no account and no cloud. Job files stay on the phone. The planner and the mileage log are the only screens that use the network, and they never upload a job. Jobs stay in the app's Documents folder, which the Files app shows as **On My iPhone → The Cravey App → FieldJobKit**.
 
 `job.json`, `checklist.json`, and `materials.json` use the same field names as the Android app, so a copied job folder can be read by either version.
 
@@ -10,10 +10,10 @@ On a Mac:
 
 1. Open `ios/CraveyApp.xcodeproj`.
 2. Select the **CraveyApp** target, open **Signing & Capabilities**, and set your Development Team. Automatic signing is already on.
-3. Choose an iPhone simulator or an iPhone running iOS 17 or newer.
+3. Choose an iPhone simulator or an iPhone running iOS 16 or newer. The target is iPhone only.
 4. Press Run.
 
-To put a build on a phone or TestFlight, use **Product → Archive**, then the Organizer. The bundle id is `com.fieldjobkit.app` and the version is 1.0.20 (build 23).
+To put a build on a phone or TestFlight, use **Product → Archive**, then the Organizer. The bundle id is `com.fieldjobkit.app` and the version is 1.14.0 (build 44). Raise the build number for every new archive, the same way Android raises versionCode.
 
 The logic tests do not need a device:
 

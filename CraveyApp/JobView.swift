@@ -1,146 +1,151 @@
 import CraveyCore
-import PhotosUI
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct JobView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var videoItem: PhotosPickerItem?
-    @State private var cameraMode: CameraPicker.Mode?
-    @State private var showFilesPicker = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                details
-                SectionTitle(text: "Checklist")
-                MutedText(text: checklistProgress(model.checklist))
-                FieldButton(title: "Checklist", enabled: model.busy == nil, action: model.openChecklist)
-                FieldButton(title: "Materials", enabled: model.busy == nil, action: model.openMaterials)
-                MutedText(text: materialsProgress(model.materials))
-                SectionTitle(text: "Photos and videos")
-                MutedText(text: "Photos and videos are compressed as they are saved. Videos in this job are named with _compressed. The originals in your library stay as they are.")
-                MutedText(text: "Check files to share or delete them. Delete removes the copy in this job. The original on this iPhone stays.")
-                PhotosPicker(selection: $photoItems, maxSelectionCount: 20, matching: .images) {
-                    label("Add photos")
+                FieldCard {
+                    Text("Job details").font(InterFont.body(18, weight: .semibold, relative: .headline))
+                    statusRow
+                    field("City and state", text: city, limit: 240)
+                    field("Customer name", text: customer, limit: 240)
+                    HStack {
+                        field("Customer address", text: address, limit: 240)
+                        Button(action: model.directionsForAddress) { Image(systemName: "arrow.triangle.turn.up.right.diamond").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Directions")
+                        Button(action: model.copyAddress) { Image(systemName: "doc.on.doc").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Copy address")
+                    }
+                    HStack {
+                        field("Customer phone", text: phone, limit: 40, keyboard: .phonePad)
+                        Button(action: model.callCustomer) { Image(systemName: "phone").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Call")
+                        Button(action: model.textCustomer) { Image(systemName: "message").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Message")
+                    }
+                    field("Technician 1", text: tech1, limit: 240)
+                    field("Technician 2", text: tech2, limit: 240)
+                    field("Date", text: date, limit: 240)
                 }
-                .disabled(model.busy != nil)
-                Button("Take photo") { openCamera(.photo) }
-                    .buttonStyle(OutlineButtonStyle())
-                    .disabled(model.busy != nil)
-                PhotosPicker(selection: $videoItem, matching: .videos) {
-                    label("Add videos")
+                FieldCard {
+                    rowLink("Checklist", checklistProgress(model.checklist), model.openChecklist)
+                    rowLink("Materials", materialsProgress(model.materials), model.openMaterials)
+                    rowLink("Receipts", receiptTileSubtitle(
+                        photoNames: model.media.filter { $0.kind == .receipt }.map(\.name),
+                        entries: model.receipts
+                    )) {
+                        model.receiptsFromOverview = false
+                        model.openReceipts()
+                    }
                 }
-                .disabled(model.busy != nil)
-                Button("Record video") { openCamera(.video) }
-                    .buttonStyle(OutlineButtonStyle())
-                    .disabled(model.busy != nil)
-                mediaList(title: "Photos", empty: "No photos saved into this job yet.", kind: .photo)
-                mediaList(title: "Videos", empty: "No videos saved into this job yet.", kind: .video)
-                SectionTitle(text: "Paperwork")
-                MutedText(text: "City, customer, technicians, and the date above are printed on the PDFs.")
-                FieldButton(title: "Signatures", enabled: model.busy == nil, action: model.openSignatures)
-                if model.signaturesSaved {
-                    MutedText(text: "Client and technician signatures are saved in this job, including a signatures PDF. Save the work order or rewrite again to print them there too.")
+                GalleryStrip()
+                CaptureButtons()
+                FieldButton(title: "Open gallery", prominent: false, enabled: model.busy == nil, action: model.openGallery)
+                FieldCard {
+                    MutedText(text: "City, customer, address, technicians, and the date above are printed on the PDFs.")
+                    FieldButton(title: "Signatures", enabled: model.busy == nil, action: model.openSignatures)
+                    if model.signaturesSaved {
+                        MutedText(text: "Client and technician signatures are saved in this job, including a signatures PDF. Save the work order or rewrite again to print them there too.")
+                    }
+                    FieldButton(title: "Work order PDF", enabled: model.busy == nil, action: model.openWorkOrder)
+                    FieldButton(title: "Rewrite PDF", prominent: false, rust: true, enabled: model.busy == nil, action: model.openRewrite)
+                    FieldButton(title: "Equipment", prominent: false, enabled: model.busy == nil, action: model.openEquipment)
+                    MutedText(text: equipmentProgress(model.equipment))
                 }
-                FieldButton(title: "Work order PDF", enabled: model.busy == nil, action: model.openWorkOrder)
-                FieldButton(title: "Rewrite PDF", prominent: false, rust: true, enabled: model.busy == nil, action: model.openRewrite)
-                mediaList(title: "PDFs", empty: "No PDFs yet. They show up here after you save one.", kind: .pdf)
-                SectionTitle(text: "Folder")
+                Text("PDFs").font(InterFont.body(18, weight: .semibold, relative: .headline))
+                let pdfs = model.media.filter { $0.kind == .pdf }
+                if pdfs.isEmpty {
+                    MutedText(text: "No PDFs yet. They show up here after you save one.")
+                }
+                ForEach(pdfs) { file in
+                    JobFileRow(file: file, includeSharePrint: true)
+                }
+                Text("Folder").font(InterFont.body(18, weight: .semibold, relative: .headline))
                 Text(model.shortPath()).font(.body.weight(.semibold))
                 Text(model.absolutePath())
                     .font(.caption.monospaced())
                     .foregroundStyle(FieldColor.muted)
-                FieldButton(title: "Open in Files", prominent: false, enabled: model.busy == nil) {
-                    showFilesPicker = true
-                }
+                    .textSelection(.enabled)
+                FieldButton(title: "Open in Files", prominent: false, enabled: model.busy == nil, action: model.openInFiles)
                 FieldButton(title: "Share folder", prominent: false, enabled: model.busy == nil, action: model.shareFolder)
-                Button("Copy path") {
-                    UIPasteboard.general.string = model.absolutePath()
-                    model.notice = "Folder path copied."
+                FieldButton(title: "Save job zip to phone", prominent: false, enabled: model.busy == nil, action: model.saveJobZip)
+                Button("Copy path", action: model.copyPath)
+                    .font(InterFont.body(16, weight: .semibold))
+                if model.importedMovable > 0 {
+                    FieldCard {
+                        Text("Imported items").font(InterFont.body(18, weight: .semibold, relative: .headline))
+                        MutedText(text: "Something in this archive can still be moved into the job.")
+                        FieldButton(title: "Review imported items", prominent: false, action: model.openImported)
+                    }
+                }
+                if model.showArchiveLink {
+                    Button("View imported archive", action: model.openImported)
+                        .font(InterFont.body(16, weight: .semibold))
                 }
             }
             .padding(20)
-            .padding(.bottom, model.selected.isEmpty ? 0 : 72)
+            .padding(.bottom, model.selected.isEmpty ? 0 : 88)
         }
-        .scrollContentBackground(.hidden)
-        .navigationTitle(model.draft.workOrder.isEmpty ? "Work order" : model.draft.workOrder)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(FieldColor.navy, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .safeAreaInset(edge: .bottom) {
-            if !model.selected.isEmpty {
-                HStack {
-                    Button("Share \(model.selected.count)") { model.shareSelected() }
-                    Spacer()
-                    Button("Delete") { model.askDeleteSelected() }
-                        .foregroundStyle(FieldColor.rust)
-                    Spacer()
-                    Button("Clear") { model.selected = [] }
+            if !model.selected.isEmpty { SelectionBar() }
+        }
+    }
+
+    private var statusRow: some View {
+        HStack {
+            ForEach(JobStatuses.choices, id: \.self) { status in
+                Button(JobStatuses.label(status)) {
+                    if model.draft.status != status { model.setStatus(status) }
                 }
-                .padding()
-                .background(.white)
-            }
-        }
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                var images: [UIImage] = []
-                for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                        images.append(image)
-                    }
-                }
-                photoItems = []
-                model.importImages(images)
-            }
-        }
-        .onChange(of: videoItem) { _, item in
-            guard let item else { return }
-            Task {
-                if let movie = try? await item.loadTransferable(type: VideoTransfer.self) {
-                    model.importVideo(at: movie.url)
-                }
-                videoItem = nil
-            }
-        }
-        .fullScreenCover(item: $cameraMode) { mode in
-            CameraPicker(mode: mode) { image in
-                model.importImages([image])
-            } onVideo: { url in
-                model.importVideo(at: url)
-            }
-        }
-        .sheet(isPresented: $showFilesPicker) {
-            if let folder = model.folderURL {
-                FilesPicker(url: folder)
+                .font(InterFont.body(14, weight: .semibold, relative: .footnote))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(model.draft.status == status ? FieldColor.navy : Color.clear, in: Capsule())
+                .foregroundStyle(model.draft.status == status ? Color.white : FieldColor.navy)
+                .overlay(Capsule().stroke(FieldColor.navy, lineWidth: 1))
             }
         }
     }
 
-    private func openCamera(_ mode: CameraPicker.Mode) {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            model.notice = "The camera isn't available here."
-            return
+    private func rowLink(_ title: String, _ subtitle: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(InterFont.body(17, weight: .semibold))
+                    Text(subtitle).font(InterFont.body(15, relative: .subheadline)).foregroundStyle(FieldColor.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(FieldColor.muted)
+            }
         }
-        cameraMode = mode
+        .buttonStyle(.plain)
+        .disabled(model.busy != nil)
     }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Job details").font(.title3.weight(.semibold))
-            labeled("City & state", text: city)
-            labeled("Customer", text: customer)
-            labeled("Technician 1", text: tech1)
-            labeled("Technician 2", text: tech2)
-            labeled("Date", text: date)
-        }
+    private func field(_ title: String, text: Binding<String>, limit: Int, keyboard: UIKeyboardType = .default) -> some View {
+        TextField(title, text: text, prompt: Text(title))
+            .textFieldStyle(.roundedBorder)
+            .keyboardType(keyboard)
+            .onChange(of: text.wrappedValue) { value in
+                let single = String(singleLine(value).prefix(limit))
+                if single != value { text.wrappedValue = single }
+            }
     }
 
     private var city: Binding<String> { binding(\.cityState) }
     private var customer: Binding<String> { binding(\.customerName) }
+    private var address: Binding<String> { binding(\.customerAddress) }
+    private var phone: Binding<String> {
+        Binding(
+            get: { model.draft.customerPhone },
+            set: { newValue in model.updateDraft { $0.customerPhone = PhoneNumbers.filterTyped(newValue) } }
+        )
+    }
     private var tech1: Binding<String> { binding(\.technician1) }
     private var tech2: Binding<String> { binding(\.technician2) }
     private var date: Binding<String> { binding(\.reportDate) }
@@ -150,106 +155,6 @@ struct JobView: View {
             get: { model.draft[keyPath: keyPath] },
             set: { newValue in model.updateDraft { $0[keyPath: keyPath] = newValue } }
         )
-    }
-
-    private func labeled(_ title: String, text: Binding<String>) -> some View {
-        TextField(title, text: text, prompt: Text(title))
-            .textFieldStyle(.roundedBorder)
-            .font(.body)
-    }
-
-    private func label(_ title: String) -> some View {
-        Text(title)
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .foregroundStyle(.white)
-            .background(FieldColor.navy, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func mediaList(title: String, empty: String, kind: MediaKind) -> some View {
-        let files = model.media.filter { $0.kind == kind }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            if files.isEmpty {
-                MutedText(text: empty)
-            } else {
-                ForEach(files) { file in
-                    MediaRow(file: file)
-                }
-            }
-        }
-    }
-}
-
-private struct OutlineButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .foregroundStyle(FieldColor.navy)
-            .background(
-                RoundedRectangle(cornerRadius: 12).stroke(FieldColor.navy, lineWidth: 1.5)
-            )
-            .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-private struct MediaRow: View {
-    @EnvironmentObject private var model: AppModel
-    let file: SavedFile
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                model.toggleSelected(file)
-            } label: {
-                Image(systemName: model.selected.contains(file.url.path) ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(FieldColor.navy)
-            }
-            FileThumb(url: file.url, kind: file.kind)
-                .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(file.name).lineLimit(2)
-                HStack {
-                    Button("Open") { model.previewURL = file.url }
-                    Button("Rename") {
-                        model.renameText = file.name
-                        model.filePendingRename = file
-                    }
-                    Button("Delete") { model.filePendingDelete = file }
-                }
-                .font(.subheadline)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(8)
-        .background(FieldColor.card, in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private struct FileThumb: View {
-    let url: URL
-    let kind: MediaKind
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            FieldColor.line
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Text(kind == .photo ? "Photo" : kind == .video ? "Video" : "PDF")
-                    .font(.caption.weight(.semibold))
-            }
-            if kind == .video {
-                Image(systemName: "play.fill").foregroundStyle(.white).shadow(radius: 2)
-            }
-        }
-        .task(id: url) { image = await ThumbnailLoader.image(for: url, kind: kind) }
     }
 }
 

@@ -20,6 +20,15 @@
 		B1000000000000000000000D /* JobLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000D /* JobLists.swift */; };
 		B1000000000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000B /* Assets.xcassets */; };
 		B1000000000000000000000C /* CraveyCore in Frameworks */ = {isa = PBXBuildFile; productRef = D10000000000000000000001 /* CraveyCore */; };
+		B1000000000000000000000E /* FeatureScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000E /* FeatureScreens.swift */; };
+		B1000000000000000000000F /* Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000000F /* Chrome.swift */; };
+		B10000000000000000000010 /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000010 /* Services.swift */; };
+		B10000000000000000000011 /* AppFlows.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* AppFlows.swift */; };
+		B10000000000000000000017 /* JobActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000017 /* JobActions.swift */; };
+		B10000000000000000000013 /* inter_regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* inter_regular.ttf */; };
+		B10000000000000000000014 /* inter_medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* inter_medium.ttf */; };
+		B10000000000000000000015 /* inter_semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* inter_semibold.ttf */; };
+		B10000000000000000000016 /* inter_bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* inter_bold.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,6 +45,16 @@
 		F1000000000000000000000D /* JobLists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobLists.swift; sourceTree = "<group>"; };
 		F1000000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F1000000000000000000000C /* CraveyApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CraveyApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1000000000000000000000E /* FeatureScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureScreens.swift; sourceTree = "<group>"; };
+		F1000000000000000000000F /* Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chrome.swift; sourceTree = "<group>"; };
+		F10000000000000000000010 /* Services.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
+		F10000000000000000000011 /* AppFlows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFlows.swift; sourceTree = "<group>"; };
+		F10000000000000000000017 /* JobActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JobActions.swift; sourceTree = "<group>"; };
+		F10000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10000000000000000000013 /* inter_regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_regular.ttf; sourceTree = "<group>"; };
+		F10000000000000000000014 /* inter_medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_medium.ttf; sourceTree = "<group>"; };
+		F10000000000000000000015 /* inter_semibold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_semibold.ttf; sourceTree = "<group>"; };
+		F10000000000000000000016 /* inter_bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = inter_bold.ttf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -72,7 +91,14 @@
 				F10000000000000000000009 /* PdfDocuments.swift */,
 				F1000000000000000000000A /* MediaImport.swift */,
 				F1000000000000000000000D /* JobLists.swift */,
+				F1000000000000000000000E /* FeatureScreens.swift */,
+				F1000000000000000000000F /* Chrome.swift */,
+				F10000000000000000000010 /* Services.swift */,
+				F10000000000000000000011 /* AppFlows.swift */,
+				F10000000000000000000017 /* JobActions.swift */,
+				F10000000000000000000012 /* Info.plist */,
 				F1000000000000000000000B /* Assets.xcassets */,
+				G10000000000000000000004 /* Fonts */,
 			);
 			path = CraveyApp;
 			sourceTree = "<group>";
@@ -83,6 +109,18 @@
 				F1000000000000000000000C /* CraveyApp.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+
+		G10000000000000000000004 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000013 /* inter_regular.ttf */,
+				F10000000000000000000014 /* inter_medium.ttf */,
+				F10000000000000000000015 /* inter_semibold.ttf */,
+				F10000000000000000000016 /* inter_bold.ttf */,
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -145,6 +183,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				B1000000000000000000000B /* Assets.xcassets in Resources */,
+				B10000000000000000000013 /* inter_regular.ttf in Resources */,
+				B10000000000000000000014 /* inter_medium.ttf in Resources */,
+				B10000000000000000000015 /* inter_semibold.ttf in Resources */,
+				B10000000000000000000016 /* inter_bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -166,6 +208,11 @@
 				B10000000000000000000009 /* PdfDocuments.swift in Sources */,
 				B1000000000000000000000A /* MediaImport.swift in Sources */,
 				B1000000000000000000000D /* JobLists.swift in Sources */,
+				B1000000000000000000000E /* FeatureScreens.swift in Sources */,
+				B1000000000000000000000F /* Chrome.swift in Sources */,
+				B10000000000000000000010 /* Services.swift in Sources */,
+				B10000000000000000000011 /* AppFlows.swift in Sources */,
+				B10000000000000000000017 /* JobActions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -181,7 +228,7 @@
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
 				GCC_DYNAMIC_NO_PIC = NO;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -196,7 +243,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
@@ -209,33 +256,34 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 44;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos and videos for the open job. The pictures already on this iPhone are left as they are.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used when you record a video and when you tap Speak. The audio stays on this iPhone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speak types into a paperwork field on this iPhone. The words are saved only in that job.";
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes job photos, videos, and receipt photos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save to phone can add copies of job photos and videos to your Photos.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone records sound for job videos and listens when you tap Speak.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speak turns your words into text in the field you chose.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Light;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.20;
+				MARKETING_VERSION = 1.14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fieldjobkit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -245,33 +293,34 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 44;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos and videos for the open job. The pictures already on this iPhone are left as they are.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone is used when you record a video and when you tap Speak. The audio stays on this iPhone.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speak types into a paperwork field on this iPhone. The words are saved only in that job.";
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes job photos, videos, and receipt photos.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save to phone can add copies of job photos and videos to your Photos.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone records sound for job videos and listens when you tap Speak.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Speak turns your words into text in the field you chose.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UIFileSharingEnabled = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UIUserInterfaceStyle = Light;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.20;
+				MARKETING_VERSION = 1.14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.fieldjobkit.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};

@@ -3,6 +3,18 @@ import MapKit
 import SwiftUI
 import UIKit
 
+/// Web addresses shown in Settings. The privacy policy page is the same one given to Apple in App Store Connect.
+enum AppLinks {
+    static let privacyPolicy = URL(string: "https://scp-gaming.github.io/cravey-app-privacy/")!
+    static let contactEmail = URL(string: "mailto:craveycontractor@gmail.com")!
+
+    static var versionText: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return build.isEmpty ? version : version + " (" + build + ")"
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var tech1 = ""
@@ -46,6 +58,20 @@ struct SettingsView: View {
                     model.homeGeocodeStatus = "none"
                 }
                 Button("Clear saved names") { model.alertMessage = nil; clearNames = true }
+            }
+            Section("About") {
+                Text("Job files, photos, and signatures stay on this phone. Only the planner and mileage log use the internet, for maps and driving miles.")
+                Link(destination: AppLinks.privacyPolicy) {
+                    Label("Privacy policy", systemImage: "hand.raised")
+                }
+                Link(destination: AppLinks.contactEmail) {
+                    Label("Contact Cravey Contractors", systemImage: "envelope")
+                }
+                HStack {
+                    Text("Version")
+                    Spacer()
+                    Text(AppLinks.versionText).foregroundStyle(.secondary)
+                }
             }
         }
         .alert("Clear saved names", isPresented: $clearNames) {

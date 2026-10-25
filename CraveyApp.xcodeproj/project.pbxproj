@@ -261,7 +261,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_FILE = CraveyApp/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes job photos, videos, and receipt photos.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save to phone can add copies of job photos and videos to your Photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone records sound for job videos and listens when you tap Speak.";
@@ -298,7 +298,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Cravey App";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
-				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_FILE = CraveyApp/Info.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes job photos, videos, and receipt photos.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Save to phone can add copies of job photos and videos to your Photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone records sound for job videos and listens when you tap Speak.";

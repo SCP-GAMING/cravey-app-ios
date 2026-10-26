@@ -1,0 +1,57 @@
+THE CRAVEY APP - iOS (iPhone)
+CHANGELOG
+Cravey Contractors LLC
+
+The iPhone version of the field app. It follows the Android app 1.14.0 and uses the same job file
+format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
+iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
+Newest version first.
+
+Status: written and on GitHub (SCP-GAMING/cravey-app-ios). It has not been built in Xcode yet.
+Next: first build on the Mac, test on an iPhone, then TestFlight and App Review.
+
+
+======================================================================
+1.14.0  (build 44)  -  update, October 25, 2026
+======================================================================
+
+- Settings has a new About section: a line saying job files stay on the phone, a Privacy policy link
+  (https://scp-gaming.github.io/cravey-app-privacy/), Contact Cravey Contractors (opens an email to
+  craveycontractor@gmail.com), and the app's version.
+- Privacy policy page written and published. A copy is kept in the repo under docs/privacy-policy
+  for the Android app later.
+- Fixed the project so Xcode finds the app's settings file (Info.plist). The first build would have
+  stopped on this.
+- The app now tells Apple it uses no special encryption, so App Store Connect stops asking at every
+  upload.
+
+
+======================================================================
+1.14.0  (build 44)  -  first iPhone version, October 24, 2026
+======================================================================
+
+Brought over from the Android app 1.14.0, changing only what the iPhone does differently.
+- Start a job by typing a work order number. Start job stays light until a number is typed.
+  Search under Start job, newest jobs first, hold a job for 3 seconds to delete it.
+- Jobs are kept in the app's Documents folder, which the Files app shows as
+  On My iPhone > The Cravey App > FieldJobKit, so job folders can be copied in and out.
+- Photos saved as JPEG at a 1920 long edge, about 2 MB or smaller. Every video is re-encoded small
+  (640 long edge, 15 fps, H.264 and AAC) with "_compressed" in the name. Library originals are never
+  changed.
+- Work order and rewrite PDFs with the same headings as Android (Part/Material, Issue/Problem,
+  Details/Measurements/Notes) and "Page 1 of 3" page numbers. Materials and special notes in the
+  Materials PDF, the checklist in the Checklist PDF.
+- Client and technician signatures on a pad that turns the phone sideways, saved as
+  client_signature.png and technician_signature.png, printed on the work order and rewrite PDFs and
+  in a Signatures PDF.
+- Speak uses the iPhone's speech recognition.
+- Job status (In progress, Completed, Needs return), customer name, address, and phone with
+  Navigate, call, and text, and renaming a work order.
+- Camera stamps, receipts with amount, vendor, and category, equipment with its PDF, and the
+  weekly materials and weekly schedule PDFs.
+- Import a job from a zip into an Imported archive, Move to another job, and Save to phone.
+- Job planner and mileage log with maps and road miles. They never upload job files.
+- Share folder zips the job. Checked files can be shared or deleted. Rename keeps the extension.
+  job.json, the checklist, the materials file, and the signatures can't be deleted from the file list.
+- The word legal at the bottom of the home screen opens the legal notice picture.
+- Light, Dark, or match the phone. Inter font and the Cravey logo.

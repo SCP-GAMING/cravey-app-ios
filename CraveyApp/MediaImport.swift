@@ -229,10 +229,18 @@ enum MediaImport {
         return renderer.image { _ in
             image.draw(at: .zero)
             let shortEdge = min(image.size.width, image.size.height)
-            var textPx = min(max(shortEdge * (verySmall ? 0.022 : 0.032), 14), verySmall ? 32 : 48)
-            let maxWidth = image.size.width * (verySmall ? 0.46 : 0.72)
+            let sizeFactor: CGFloat = verySmall ? 0.022 : 0.032
+            let largest: CGFloat = verySmall ? 32 : 48
+            let smallest: CGFloat = 14
+            var textPx: CGFloat = min(max(shortEdge * sizeFactor, smallest), largest)
+            let widthFactor: CGFloat = verySmall ? 0.46 : 0.72
+            let maxWidth: CGFloat = image.size.width * widthFactor
             let font = UIFont.boldSystemFont(ofSize: textPx)
-            while clean.contains(where: { ($0 as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: textPx)]).width + textPx > maxWidth }) && textPx > 8 {
+            func tooWide(_ line: String, _ px: CGFloat) -> Bool {
+                let measured: CGFloat = (line as NSString).size(withAttributes: [.font: UIFont.boldSystemFont(ofSize: px)]).width
+                return measured + px > maxWidth
+            }
+            while textPx > 8 && clean.contains(where: { tooWide($0, textPx) }) {
                 textPx *= 0.9
             }
             let paint = UIFont.boldSystemFont(ofSize: textPx)
@@ -240,8 +248,9 @@ enum MediaImport {
             let padY = textPx * 0.38
             let lineHeight = paint.lineHeight * 1.08
             let textWidth = clean.map { ($0 as NSString).size(withAttributes: [.font: paint]).width }.max() ?? 0
-            let width = max(1, textWidth + padX * 2)
-            let height = max(1, padY * 2 + lineHeight * CGFloat(clean.count))
+            let width: CGFloat = max(1, textWidth + padX * 2)
+            let linesHeight: CGFloat = lineHeight * CGFloat(clean.count)
+            let height: CGFloat = max(1, padY * 2 + linesHeight)
             let margin = shortEdge * 0.018
             let left = image.size.width - margin - width
             let top = image.size.height - margin - height
@@ -267,7 +276,7 @@ enum MediaImport {
             AVLinearPCMBitDepthKey: 16,
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleavedKey: false,
+            AVLinearPCMIsNonInterleaved: false,
             AVSampleRateKey: MediaScale.audioSampleRate,
             AVNumberOfChannelsKey: MediaScale.audioChannelCount,
         ]
@@ -300,13 +309,14 @@ enum MediaImport {
             let source = request.sourceImage
             let oriented = source.transformed(by: transform)
             let box = oriented.extent
-            let scale = min(render.width / max(box.width, 1), render.height / max(box.height, 1))
+            let scaleX: CGFloat = render.width / max(box.width, 1)
+            let scaleY: CGFloat = render.height / max(box.height, 1)
+            let scale: CGFloat = min(scaleX, scaleY)
             var frame = oriented.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             let fitted = frame.extent
-            frame = frame.transformed(by: CGAffineTransform(
-                translationX: (render.width - fitted.width) / 2 - fitted.origin.x,
-                translationY: (render.height - fitted.height) / 2 - fitted.origin.y
-            ))
+            let shiftX: CGFloat = (render.width - fitted.width) / 2 - fitted.origin.x
+            let shiftY: CGFloat = (render.height - fitted.height) / 2 - fitted.origin.y
+            frame = frame.transformed(by: CGAffineTransform(translationX: shiftX, y: shiftY))
             // Rec. 709 writer tags plus a Core Image working-space render. iOS 16 has no
             // CIToneMapHeadroom, so HDR/Dolby Vision is flattened through this path.
             frame = frame.applyingFilter("CIColorClamp", parameters: [
@@ -334,13 +344,13 @@ enum MediaImport {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if line.isEmpty { return nil }
         let shortEdge = min(canvas.width, canvas.height)
-        var textPx = min(max(shortEdge * 0.022, 14), 32)
+        let textPx: CGFloat = min(max(shortEdge * 0.022, 14), 32)
         let font = UIFont.boldSystemFont(ofSize: textPx)
         let size = (line as NSString).size(withAttributes: [.font: font])
         let padX = textPx * 0.55
         let padY = textPx * 0.38
         let width = size.width + padX * 2
-        let height = font.lineHeight * 1.08 + padY * 2
+        let height: CGFloat = font.lineHeight * 1.08 + padY * 2
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
@@ -358,7 +368,9 @@ enum MediaImport {
         let rect = CGRect(origin: .zero, size: natural).applying(preferred)
         let oriented = CGSize(width: abs(rect.width), height: abs(rect.height))
         var result = preferred.concatenating(CGAffineTransform(translationX: -rect.origin.x, y: -rect.origin.y))
-        let scale = min(render.width / max(oriented.width, 1), render.height / max(oriented.height, 1))
+        let scaleX: CGFloat = render.width / max(oriented.width, 1)
+        let scaleY: CGFloat = render.height / max(oriented.height, 1)
+        let scale: CGFloat = min(scaleX, scaleY)
         result = result.concatenating(CGAffineTransform(scaleX: scale, y: scale))
         let fitted = CGSize(width: oriented.width * scale, height: oriented.height * scale)
         result = result.concatenating(CGAffineTransform(
@@ -437,7 +449,9 @@ extension UIImage {
         let pixelHeight = size.height * scale
         let longest = max(pixelWidth, pixelHeight)
         let ratio = longest <= longEdge || longest <= 0 ? 1 : longEdge / longest
-        let target = CGSize(width: max(1, (pixelWidth * ratio).rounded()), height: max(1, (pixelHeight * ratio).rounded()))
+        let targetWidth: CGFloat = max(1, (pixelWidth * ratio).rounded())
+        let targetHeight: CGFloat = max(1, (pixelHeight * ratio).rounded())
+        let target = CGSize(width: targetWidth, height: targetHeight)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true

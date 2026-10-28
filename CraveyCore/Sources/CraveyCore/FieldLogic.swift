@@ -469,7 +469,7 @@ public func orderedDayStops(_ entries: [PlannerEntry], plan: DayRoutePlan) -> [P
     return ordered
 }
 
-private func sundayCalendar() -> Calendar {
+public func sundayCalendar() -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
     calendar.locale = Locale(identifier: "en_US_POSIX")
     calendar.firstWeekday = 1
@@ -689,6 +689,14 @@ public struct MapDirection: Equatable, Sendable {
         self.destLng = destLng
         self.waypoints = waypoints
     }
+
+    // Tuples can't be compared automatically, so compare them by hand.
+    public static func == (lhs: MapDirection, rhs: MapDirection) -> Bool {
+        lhs.originLat == rhs.originLat && lhs.originLng == rhs.originLng
+            && lhs.destLat == rhs.destLat && lhs.destLng == rhs.destLng
+            && lhs.waypoints.count == rhs.waypoints.count
+            && zip(lhs.waypoints, rhs.waypoints).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    }
 }
 
 public func needsMapsChunkNotice(stopCount: Int) -> Bool { stopCount > 9 }
@@ -833,6 +841,14 @@ public struct JobReceiptSummary: Equatable, Sendable {
     public var missing: Int
     public var categories: [(String, Int)]
     public var anyAmount: Bool
+
+    // Tuples can't be compared automatically, so compare them by hand.
+    public static func == (lhs: JobReceiptSummary, rhs: JobReceiptSummary) -> Bool {
+        lhs.count == rhs.count && lhs.totalCents == rhs.totalCents && lhs.missing == rhs.missing
+            && lhs.anyAmount == rhs.anyAmount
+            && lhs.categories.count == rhs.categories.count
+            && zip(lhs.categories, rhs.categories).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    }
 }
 
 public func jobReceiptSummary(photoNames: [String], entries: [ReceiptEntry]) -> JobReceiptSummary {

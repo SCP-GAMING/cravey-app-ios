@@ -320,7 +320,7 @@ public enum JobCodec {
         return file
     }
 
-    private static func encodeJSON<T: Encodable>(_ value: T) throws -> Data {
+    static func encodeJSON<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(value)

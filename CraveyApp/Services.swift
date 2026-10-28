@@ -30,7 +30,7 @@ enum AddressLookup {
         if query.isEmpty { return [] }
         let local = try await phoneLookup(query)
         let kept = local.filter { isContinentalUS(countryCode: $0.country, admin: $0.admin, latitude: $0.lat, longitude: $0.lng) }
-        if !kept.isEmpty { return kept }
+        if !kept.isEmpty { return kept.map { GeoHit(label: $0.label, lat: $0.lat, lng: $0.lng) } }
         return try await nominatim(query)
     }
 
@@ -83,7 +83,7 @@ enum AddressLookup {
             let admin = (address?["state"] as? String) ?? ""
             let country = (address?["country_code"] as? String)?.uppercased()
             if !isContinentalUS(countryCode: country, admin: admin, latitude: lat, longitude: lng) { continue }
-            var hit = GeoHit(label: (row["display_name"] as? String) ?? query, lat: lat, lng: lng)
+            let hit = GeoHit(label: (row["display_name"] as? String) ?? query, lat: lat, lng: lng)
             hits.append(hit)
             if hits.count == 5 { break }
         }

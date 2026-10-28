@@ -360,6 +360,7 @@ struct HomeView: View {
         }
         .background(Palette.page(scheme))
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { model.refreshJobs() }
         .onChange(of: query) { value in
             Task {
                 try? await Task.sleep(nanoseconds: 150_000_000)

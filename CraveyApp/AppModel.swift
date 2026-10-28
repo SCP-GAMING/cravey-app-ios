@@ -6,7 +6,18 @@ import UIKit
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var path = NavigationPath()
+    @Published var path = NavigationPath() {
+        didSet {
+            // Coming back to the home screen (Back button or swipe) reloads the job list,
+            // so new or edited jobs show up right away instead of on the next visit.
+            if path.isEmpty && !oldValue.isEmpty {
+                Task { @MainActor [weak self] in
+                    self?.flushSave()
+                    self?.refreshJobs()
+                }
+            }
+        }
+    }
     @Published var jobs: [JobSummary] = []
     @Published var draft = JobDraft()
     @Published var media: [SavedFile] = []
@@ -163,6 +174,7 @@ final class AppModel: ObservableObject {
     func onForeground() {
         planner.checkSunday()
         flushSave()
+        if path.isEmpty { refreshJobs() }
     }
 
     func startJob(_ raw: String) {

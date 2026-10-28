@@ -388,7 +388,7 @@ struct HomeView: View {
                 .textInputAutocapitalization(.characters)
                 .submitLabel(.done)
                 .onSubmit { model.startJob(workOrder); workOrder = "" }
-                .onChange(of: workOrder) { workOrder = String(workOrder.prefix(80)) }
+                .onChange(of: workOrder) { value in workOrder = String(value.prefix(80)) }
             FieldButton(title: "Start job", enabled: !workOrder.trimmingCharacters(in: .whitespaces).isEmpty && model.busy == nil) {
                 model.startJob(workOrder)
                 workOrder = ""
@@ -522,6 +522,7 @@ private struct PdfSavedSheet: View {
 }
 
 extension Route {
+    @MainActor
     func eyebrow(_ model: AppModel) -> String {
         switch self {
         case .job: return "Job"
@@ -530,6 +531,7 @@ extension Route {
         }
     }
 
+    @MainActor
     func title(_ model: AppModel) -> String {
         switch self {
         case .job: return model.draft.workOrder

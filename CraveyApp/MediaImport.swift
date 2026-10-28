@@ -324,10 +324,9 @@ enum MediaImport {
                 "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
             ])
             if let chip {
-                let placed = chip.transformed(by: CGAffineTransform(
-                    translationX: render.width - chip.extent.width - render.width * 0.03,
-                    translationY: render.height * 0.03
-                ))
+                let chipX: CGFloat = render.width - chip.extent.width - render.width * 0.03
+                let chipY: CGFloat = render.height * 0.03
+                let placed = chip.transformed(by: CGAffineTransform(translationX: chipX, y: chipY))
                 frame = placed.composited(over: frame)
             }
             request.finish(with: frame, context: nil)
@@ -373,10 +372,9 @@ enum MediaImport {
         let scale: CGFloat = min(scaleX, scaleY)
         result = result.concatenating(CGAffineTransform(scaleX: scale, y: scale))
         let fitted = CGSize(width: oriented.width * scale, height: oriented.height * scale)
-        result = result.concatenating(CGAffineTransform(
-            translationX: (render.width - fitted.width) / 2,
-            translationY: (render.height - fitted.height) / 2
-        ))
+        let shiftX: CGFloat = (render.width - fitted.width) / 2
+        let shiftY: CGFloat = (render.height - fitted.height) / 2
+        result = result.concatenating(CGAffineTransform(translationX: shiftX, y: shiftY))
         return result
     }
 
@@ -448,7 +446,7 @@ extension UIImage {
         let pixelWidth = size.width * scale
         let pixelHeight = size.height * scale
         let longest = max(pixelWidth, pixelHeight)
-        let ratio = longest <= longEdge || longest <= 0 ? 1 : longEdge / longest
+        let ratio: CGFloat = (longest <= longEdge || longest <= 0) ? 1 : longEdge / longest
         let targetWidth: CGFloat = max(1, (pixelWidth * ratio).rounded())
         let targetHeight: CGFloat = max(1, (pixelHeight * ratio).rounded())
         let target = CGSize(width: targetWidth, height: targetHeight)

@@ -20,7 +20,10 @@ public enum JobZip {
             try fileManager.removeItem(at: dest)
         }
         try fileManager.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard let archive = try? Archive(url: dest, accessMode: .create) else {
+        let archive: Archive
+        do {
+            archive = try Archive(url: dest, accessMode: .create)
+        } catch {
             throw JobZipError.rejected(JobImportRules.damaged)
         }
         let root = folder.lastPathComponent
@@ -55,7 +58,7 @@ public enum JobZip {
                 try archive.addEntry(
                     with: item.0,
                     type: .directory,
-                    uncompressedSize: 0,
+                    uncompressedSize: Int64(0),
                     modificationDate: item.3,
                     provider: { _, _ in Data() }
                 )
@@ -71,7 +74,10 @@ public enum JobZip {
         if fileManager.fileExists(atPath: dest.path) {
             try fileManager.removeItem(at: dest)
         }
-        guard let archive = try? Archive(url: dest, accessMode: .create) else {
+        let archive: Archive
+        do {
+            archive = try Archive(url: dest, accessMode: .create)
+        } catch {
             throw JobZipError.rejected(JobImportRules.damaged)
         }
         for file in files {

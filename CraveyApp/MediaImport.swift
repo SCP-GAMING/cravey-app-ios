@@ -431,7 +431,7 @@ private final class ExportGate: @unchecked Sendable {
     }
 }
 
-private extension UIImage {
+extension UIImage {
     func fitted(longEdge: CGFloat) -> UIImage {
         let pixelWidth = size.width * scale
         let pixelHeight = size.height * scale

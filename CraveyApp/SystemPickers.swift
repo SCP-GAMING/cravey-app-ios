@@ -132,7 +132,7 @@ struct QuickLookPreview: UIViewControllerRepresentable {
 enum ThumbnailLoader {
     static func image(for url: URL, kind: MediaKind) async -> UIImage? {
         switch kind {
-        case .photo:
+        case .photo, .receipt:
             return UIImage(contentsOfFile: url.path)
         case .video:
             let asset = AVURLAsset(url: url)

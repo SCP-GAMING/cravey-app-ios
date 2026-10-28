@@ -59,6 +59,7 @@ final class AppModel: ObservableObject {
     @Published var pendingReplaceName: String?
     @Published var pendingReplaceHit: GeoHit?
     @Published var clearPlannerFields = false
+    var addressPick: ((GeoHit) -> Void)?
 
     let store: JobStore
     let planner: PlannerModel
@@ -574,11 +575,14 @@ final class AppModel: ObservableObject {
             signaturesSaved = store.hasSignatures(in: url)
             folder = url
             defaults.set(relativeJobPath(url), forKey: JobStore.currentJobKey)
-        selected = []
-        reloadMedia()
-        path = NavigationPath()
-        path.append(Route.job)
-        refreshArchiveFlags()
+            selected = []
+            reloadMedia()
+            path = NavigationPath()
+            path.append(Route.job)
+            refreshArchiveFlags()
+        } catch {
+            alertMessage = error.localizedDescription
+        }
     }
 
     func refreshArchiveFlags() {
@@ -592,9 +596,6 @@ final class AppModel: ObservableObject {
         var isDir: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: imported.path, isDirectory: &isDir)
         showArchiveLink = exists && isDir.boolValue && importedMovable == 0
-    } catch {
-            alertMessage = error.localizedDescription
-        }
     }
 
     func reloadMedia() {
@@ -820,7 +821,6 @@ extension AppModel {
         if receiptEditing == name { receiptEditing = nil }
     }
 
-    var addressPick: ((GeoHit) -> Void)?
 
     func saveToPhotos() {
         let urls = saveQueue

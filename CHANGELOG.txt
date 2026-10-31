@@ -7,8 +7,21 @@ format, so a job folder can be read by either version. Bundle id com.fieldjobkit
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
-Status: written and on GitHub (SCP-GAMING/cravey-app-ios). It has not been built in Xcode yet.
-Next: first build on the Mac, test on an iPhone, then TestFlight and App Review.
+Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
+October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.14.1 (build 45)  -  October 31, 2026
+======================================================================
+
+- Speak buttons in the work order, rewrite, and equipment screens work like the checklist and
+  materials ones. Words now appear in the box while you talk, tapping Stop keeps everything heard
+  so far (before, Stop could throw the words away), and a short pause ends listening on its own.
+  A red "Listening..." label and outline show which box is listening, and only one box listens at
+  a time.
+- Clearer messages when speech or the microphone is turned off in Settings.
+- First-build fixes from Xcode (no change in how the app works).
 
 
 ======================================================================

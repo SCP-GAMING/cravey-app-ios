@@ -209,17 +209,25 @@ private func rowTitle(_ title: String, showRemove: Bool, remove: @escaping () ->
 struct GrowingField: View {
     let label: String
     @Binding var text: String
-    @StateObject private var speech = SpeechSession()
+    @ObservedObject private var dictation = Dictation.shared
+    @State private var fieldID = UUID().uuidString
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        let listening = dictation.isListening(fieldID)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(label).font(.subheadline.weight(.semibold))
                 Spacer()
-                Button(speech.listening ? "Stop" : "Speak") {
-                    speech.toggle { spoken in
-                        text = appendSpoken(current: text, spoken: spoken)
+                if listening {
+                    Label("Listening…", systemImage: "mic.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Button(listening ? "Stop" : "Speak") {
+                    let binding = $text
+                    dictation.toggle(field: fieldID, current: text) { newText in
+                        binding.wrappedValue = newText
                     } fail: { message in
                         model.notice = message
                     }
@@ -229,6 +237,10 @@ struct GrowingField: View {
             TextField(label, text: $text, axis: .vertical)
                 .lineLimit(2...8)
                 .textFieldStyle(.roundedBorder)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red, lineWidth: listening ? 2 : 0))
+        }
+        .onDisappear {
+            if dictation.isListening(fieldID) { dictation.finish() }
         }
     }
 }

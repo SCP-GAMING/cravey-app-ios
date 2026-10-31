@@ -151,61 +151,84 @@ enum ThumbnailLoader {
     }
 }
 
-final class SpeechSession: ObservableObject {
-    @Published var listening = false
-    private let recognizer = SFSpeechRecognizer()
+/// One dictation for the whole app. It lives outside the screens, so a screen redrawing while
+/// someone talks (every keystroke in the work order or rewrite saves the job and redraws it)
+/// can't stop it or lose the words. Words show in the field while you speak; tapping Stop keeps
+/// everything heard so far; a short pause ends it on its own.
+@MainActor
+final class Dictation: ObservableObject {
+    static let shared = Dictation()
+
+    /// The field that is listening right now, or nil.
+    @Published private(set) var activeField: String?
+
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) ?? SFSpeechRecognizer()
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var tapInstalled = false
+    private var write: ((String) -> Void)?
+    private var base = ""
+    private var heard = ""
+    private var silence: Task<Void, Never>?
+    private var limit: Task<Void, Never>?
+    private var generation = 0
 
-    func toggle(append: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
-        if listening {
-            stop()
+    func isListening(_ field: String) -> Bool { activeField == field }
+
+    /// Starts listening for `field`, or stops if that field is already listening.
+    /// `current` is the field's text when Speak is tapped; `write` puts the new text back.
+    func toggle(field: String, current: String, write: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
+        if activeField == field {
+            finish()
             return
         }
+        finish()
         SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard status == .authorized else {
-                    fail("Speech input isn't available on this phone.")
+                    fail("Speech is turned off for this app. Turn on Speech Recognition in Settings > The Cravey App.")
                     return
                 }
                 AVAudioSession.sharedInstance().requestRecordPermission { allowed in
-                    DispatchQueue.main.async {
+                    Task { @MainActor in
                         guard allowed else {
-                            fail("Speech input isn't available on this phone.")
+                            fail("The microphone is turned off for this app. Turn it on in Settings > The Cravey App.")
                             return
                         }
-                        self.start(append: append, fail: fail)
+                        self.start(field: field, current: current, write: write, fail: fail)
                     }
                 }
             }
         }
     }
 
-    private func start(append: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
+    private func start(field: String, current: String, write: @escaping (String) -> Void, fail: @escaping (String) -> Void) {
         guard let recognizer, recognizer.isAvailable else {
-            fail("Speech input isn't available on this phone.")
+            fail("Speech input isn't available right now. Check the internet connection and try again.")
             return
         }
+        generation += 1
+        let mine = generation
         let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-        request.shouldReportPartialResults = false
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         self.request = request
+        self.write = write
+        base = current
+        heard = ""
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try session.setActive(true)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0 else {
                 fail("Speech input isn't available on this phone.")
+                teardown()
                 return
             }
-            if tapInstalled {
-                input.removeTap(onBus: 0)
-                tapInstalled = false
-            }
+            if tapInstalled { input.removeTap(onBus: 0) }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
             }
@@ -214,28 +237,60 @@ final class SpeechSession: ObservableObject {
             try engine.start()
         } catch {
             fail("Couldn't start speech input.")
-            stop()
+            teardown()
             return
         }
-        listening = true
+        activeField = field
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-            if let result, result.isFinal {
-                let spoken = result.bestTranscription.formattedString
-                DispatchQueue.main.async {
-                    append(spoken)
-                    self.stop()
+            let text = result?.bestTranscription.formattedString
+            let final = result?.isFinal ?? false
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == mine else { return }
+                if let text, !text.isEmpty {
+                    self.heard = text
+                    self.write?(appendSpoken(current: self.base, spoken: text))
+                    self.restartSilenceTimer(mine)
                 }
-            } else if error != nil {
-                DispatchQueue.main.async {
-                    self.stop()
+                if final || error != nil {
+                    self.teardown()
                 }
             }
         }
+        // Nobody talks for a full minute into one box; stop so the mic doesn't stay on.
+        limit = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard let self, self.generation == mine else { return }
+            self.finish()
+        }
+        restartSilenceTimer(mine)
     }
 
-    func stop() {
-        engine.stop()
+    /// Stops listening and keeps every word heard so far.
+    func finish() {
+        guard activeField != nil else { return }
+        if !heard.isEmpty { write?(appendSpoken(current: base, spoken: heard)) }
+        teardown()
+    }
+
+    private func restartSilenceTimer(_ mine: Int) {
+        silence?.cancel()
+        // Wait longer before anything is heard, so there's time to start talking.
+        let wait: UInt64 = heard.isEmpty ? 8_000_000_000 : 2_500_000_000
+        silence = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: wait)
+            if Task.isCancelled { return }
+            guard let self, self.generation == mine else { return }
+            self.finish()
+        }
+    }
+
+    private func teardown() {
+        generation += 1
+        silence?.cancel()
+        limit?.cancel()
+        silence = nil
+        limit = nil
+        if engine.isRunning { engine.stop() }
         if tapInstalled {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
@@ -244,7 +299,9 @@ final class SpeechSession: ObservableObject {
         task?.cancel()
         request = nil
         task = nil
-        listening = false
+        write = nil
+        heard = ""
+        activeField = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

@@ -1037,3 +1037,56 @@ public let storageLine = "New jobs are saved in On My iPhone > The Cravey App > 
 public let companyFooter = "Cravey Contractors LLC- Revised on 10/17/2026"
 public let appVersionLabel = "1.14.0"
 public let galleryNote = "Photos and videos are compressed as they are saved. A photo or video taken with the camera gets a small work order number in the bottom right. Videos in this job are named with _compressed. The originals on your phone stay as they are. Check files to share or delete them. Delete removes the copy in this job. The original on your phone stays. Hold a file name to select it."
+
+// MARK: - Navigation address
+
+public enum NavigationTarget: Equatable, Sendable {
+    /// The full address to hand to the maps app.
+    case ready(String)
+    case missingAddress
+    /// The street address has no town, so a maps app could pick the same street in another town.
+    case missingCity
+}
+
+private let usStateCodes: Set<String> = [
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS",
+    "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY",
+    "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV",
+    "WI", "WY", "DC",
+]
+
+private let usStateNames: [String] = [
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware",
+    "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky",
+    "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota", "mississippi",
+    "missouri", "montana", "nebraska", "nevada", "new hampshire", "new jersey", "new mexico",
+    "new york", "north carolina", "north dakota", "ohio", "oklahoma", "oregon", "pennsylvania",
+    "rhode island", "south carolina", "south dakota", "tennessee", "texas", "utah", "vermont",
+    "virginia", "washington", "west virginia", "wisconsin", "wyoming",
+]
+
+/// True when an address already ends with its town: a ZIP code, or a comma followed by a state.
+public func addressHasTown(_ address: String) -> Bool {
+    let text = singleLine(address).trimmingCharacters(in: .whitespacesAndNewlines)
+    if text.range(of: #"\b\d{5}(-\d{4})?\s*$"#, options: .regularExpression) != nil { return true }
+    guard let comma = text.lastIndex(of: ",") else { return false }
+    let tail = text[text.index(after: comma)...]
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    if usStateCodes.contains(tail.uppercased()) { return true }
+    let lower = tail.lowercased()
+    return usStateNames.contains { lower == $0 || lower.hasSuffix(" " + $0) }
+}
+
+/// Joins the street address with the job's City and state box, so Navigate never guesses the town.
+/// The city is left off only when the address already ends with it.
+public func navigationTarget(address: String, cityState: String) -> NavigationTarget {
+    let street = singleLine(address).trimmingCharacters(in: CharacterSet(charactersIn: " ,").union(.whitespacesAndNewlines))
+    let town = singleLine(cityState).trimmingCharacters(in: CharacterSet(charactersIn: " ,").union(.whitespacesAndNewlines))
+    if street.isEmpty { return .missingAddress }
+    if town.isEmpty {
+        return addressHasTown(street) ? .ready(street) : .missingCity
+    }
+    if street.lowercased().contains(town.lowercased()) { return .ready(street) }
+    return .ready(street + ", " + town)
+}

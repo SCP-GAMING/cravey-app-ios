@@ -21,6 +21,11 @@ October 27, 2026; Apple asked for more information, which was sent October 31.
   A red "Listening..." label and outline show which box is listening, and only one box listens at
   a time.
 - Clearer messages when speech or the microphone is turned off in Settings.
+- Navigate always sends the full address: the Customer address plus the City and state box, so a
+  maps app can't pick the same street address in another town. If the City and state box is empty
+  and the address doesn't include its town, the app asks for it instead of guessing.
+- The job planner fills in the city and state with a job's address too, so map pins land in the
+  right town.
 - First-build fixes from Xcode (no change in how the app works).
 
 

@@ -186,4 +186,20 @@ final class LogicTests: XCTestCase {
         try store.deleteFile(renamed, in: folder)
         XCTAssertFalse(FileManager.default.fileExists(atPath: renamed.path))
     }
+
+    func testNavigationAddsCityAndState() {
+        XCTAssertEqual(navigationTarget(address: "123 Main St", cityState: "Baxley, GA"), .ready("123 Main St, Baxley, GA"))
+    }
+
+    func testNavigationWithoutCityAsksForIt() {
+        XCTAssertEqual(navigationTarget(address: "123 Main St", cityState: ""), .missingCity)
+        XCTAssertEqual(navigationTarget(address: "", cityState: "Baxley, GA"), .missingAddress)
+    }
+
+    func testNavigationKeepsAnAddressThatAlreadyHasItsTown() {
+        XCTAssertEqual(navigationTarget(address: "123 Main St, Baxley, GA", cityState: ""), .ready("123 Main St, Baxley, GA"))
+        XCTAssertEqual(navigationTarget(address: "123 Main St Baxley GA 31513", cityState: ""), .ready("123 Main St Baxley GA 31513"))
+        XCTAssertEqual(navigationTarget(address: "123 Main St, Baxley, GA", cityState: "Baxley, GA"), .ready("123 Main St, Baxley, GA"))
+        XCTAssertEqual(navigationTarget(address: "9 Oak Rd, Jesup, Georgia", cityState: ""), .ready("9 Oak Rd, Jesup, Georgia"))
+    }
 }

@@ -270,12 +270,14 @@ extension AppModel {
     }
 
     func directionsForAddress() {
-        let address = draft.customerAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        if address.isEmpty {
+        switch navigationTarget(address: draft.customerAddress, cityState: draft.cityState) {
+        case .missingAddress:
             notice = "Type an address first."
-            return
+        case .missingCity:
+            alertMessage = "Add the city and state in the City and state box first. Without the town, the maps app can pick the same street address in a different town."
+        case .ready(let full):
+            openDirections(lat: nil, lng: nil, address: full)
         }
-        openDirections(lat: nil, lng: nil, address: address)
     }
 
     func openDirections(lat: Double?, lng: Double?, address: String) {

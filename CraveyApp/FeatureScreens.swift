@@ -172,7 +172,12 @@ struct PlannerView: View {
                     .onChange(of: workOrder) { value in
                         workOrder = String(value.prefix(80))
                         if address.isEmpty, let job = model.jobs.first(where: { sameWorkOrder($0.workOrder, value) }), !job.customerAddress.isEmpty {
-                            address = job.customerAddress
+                            // Include the job's city and state so the pin lands in the right town.
+                            if case .ready(let full) = navigationTarget(address: job.customerAddress, cityState: job.cityState) {
+                                address = full
+                            } else {
+                                address = job.customerAddress
+                            }
                         }
                     }
                 TextField("Address", text: $address)

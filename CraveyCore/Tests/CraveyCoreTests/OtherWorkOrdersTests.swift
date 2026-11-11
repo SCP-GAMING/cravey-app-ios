@@ -137,6 +137,50 @@ final class OtherWorkOrdersTests: XCTestCase {
         XCTAssertNil(OtherWorkOrders.parse(["Dana Holt", "321 A Juniper Lane", "Claxton, GA 30417"]))
     }
 
+    func testFranklinFillsInFromThePagesShapeWhenLabelsAreMissed() {
+        let rows = [
+            "FRANKLIN HOMES",
+            "Authorization",
+            "Service Tech: ALFHJ-405-18448-ABC",
+            "Work Order #: 210900 HOLT, Dana",
+            "Date of Mfg Shipment: 10/23/2025 12:00:00 AM 321 Juniper Church Rd",
+            "11/19/2025 12:00:00 AM = Claxton, GA 30417",
+            "Retailer: Hilltop Home Center, Inc. - Cell Phone:",
+            "229-555-0142",
+            "Statesboro",
+            "Ship To Street: 9627 US-301",
+            "Ship To City, State, Zip: Statesboro, GA 30458",
+        ]
+        XCTAssertEqual(
+            OtherWorkOrders.parse(rows),
+            ScannedCustomer(name: "Dana Holt", address: "321 Juniper Church Rd", cityState: "Claxton, GA", phone: "229-555-0142", workOrder: "18448")
+        )
+    }
+
+    func testABlankFranklinPhoneBoxNeverBorrowsTheRowBelow() {
+        let rows = franklinRows.map { $0.hasPrefix("Retailer:") ? "Retailer: Hilltop Home Center, Inc. - Cell Phone:" : $0 }
+        XCTAssertEqual(OtherWorkOrders.parse(rows)?.phone, "")
+    }
+
+    func testClaytonStillReadsWhenLabelsAreCutShortOrMisread() {
+        let rows = [
+            "WO-02612470 / Asset:SOU020813ALAB",
+            "Case Type: HBF Service Home Center Address: 3107 N ST E; VIDALIA, GA 30474 Performed Date:",
+            "Serial Number: $00020813ALAB Home Center Phone (229) 555-0199 SLA Start Date:",
+            "Number:",
+            "Account Name: Sam Reed Service Contact Number:",
+            "Current 321 Juniper Road; Alamo, GA 30411 Account Contact Number (H): 2295550111",
+            "Service Conta Dana Holt Account Contact Number (C): 2295550142",
+        ]
+        XCTAssertEqual(
+            OtherWorkOrders.parse(rows),
+            ScannedCustomer(name: "Dana Holt", address: "321 Juniper Road", cityState: "Alamo, GA", phone: "229-555-0142", workOrder: "20813")
+        )
+        let noLabel = rows.map { $0.replacingOccurrences(of: "Current 321", with: "321") }
+        XCTAssertEqual(OtherWorkOrders.parse(noLabel)?.address, "321 Juniper Road")
+        XCTAssertEqual(OtherWorkOrders.parse(noLabel)?.cityState, "Alamo, GA")
+    }
+
     private func line(_ text: String, _ left: Int, _ top: Int) -> OcrLine {
         OcrLine(text: text, left: left, top: top, right: left + text.count * 6, bottom: top + 12)
     }

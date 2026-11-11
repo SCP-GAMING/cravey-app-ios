@@ -91,7 +91,7 @@ struct RootView: View {
         .sheet(item: $model.pdfReady) { ready in
             PdfSavedSheet(ready: ready)
         }
-        .confirmationDialog("Open directions in", isPresented: directionsShown, titleVisibility: .visible) {
+        .confirmationDialog("Open the address in", isPresented: directionsShown, titleVisibility: .visible) {
             ForEach(model.pendingDirections.indices, id: \.self) { index in
                 Button(model.pendingDirections[index].0) {
                     UIApplication.shared.open(model.pendingDirections[index].1)
@@ -299,6 +299,7 @@ struct HomeView: View {
     @State private var query = ""
     @State private var filter: HomeStatusFilter = .all
     @State private var debounced = ""
+    @State private var showOlder = false
 
     private var counts: StatusCounts {
         statusCounts(statuses: model.jobs.map(\.status), importedFlags: model.jobs.map { model.importedFlags[$0.folder.path] == true })
@@ -321,7 +322,8 @@ struct HomeView: View {
         VStack(spacing: 0) {
             CraveyBar(eyebrow: "The Cravey App", title: "Jobs", showsGear: true, onGear: model.openSettings)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                let listed = JobListCache.split(shown, collapse: collapse)
+                LazyVStack(alignment: .leading, spacing: 12) {
                     startCard
                     tile("map", "Job planner", "Map and weekly plan", model.openPlanner)
                     tile("car", "Mileage log", "Trips and miles", model.openMileage)
@@ -335,12 +337,20 @@ struct HomeView: View {
                     .foregroundStyle(Palette.muted(scheme))
                     search
                     Text("On this phone").font(InterFont.body(20, weight: .semibold, relative: .title3))
-                    Text(hint).font(InterFont.body(15, relative: .subheadline)).foregroundStyle(Palette.muted(scheme))
-                    if shown.isEmpty {
+                    Text(hint(listed.recent.count, older: listed.older.count)).font(InterFont.body(15, relative: .subheadline)).foregroundStyle(Palette.muted(scheme))
+                    if listed.recent.isEmpty {
                         Text(emptyLine).foregroundStyle(Palette.muted(scheme))
                     }
-                    ForEach(shown) { job in
+                    ForEach(listed.recent) { job in
                         jobCard(job)
+                    }
+                    if !listed.older.isEmpty {
+                        olderJobsRow(listed.older.count)
+                        if showOlder {
+                            ForEach(listed.older) { job in
+                                jobCard(job)
+                            }
+                        }
                     }
                     Text("The Cravey App \(appVersionLabel) · Job files stay on this phone. · legal")
                         .font(InterFont.body(13, relative: .footnote))
@@ -361,10 +371,36 @@ struct HomeView: View {
         }
     }
 
-    private var hint: String {
+    /// With no search and no status picked, only the newest few jobs are listed. The rest wait
+    /// behind "Older jobs". Search and the status chips cover every job.
+    private var collapse: Bool {
+        debounced.trimmingCharacters(in: .whitespaces).isEmpty && filter == .all
+    }
+
+    private func hint(_ recent: Int, older: Int) -> String {
         if model.jobs.isEmpty { return "Jobs you start show up here, newest first." }
-        if !debounced.isEmpty && shown.isEmpty { return "No jobs match that number." }
+        if !debounced.isEmpty && recent == 0 { return "No jobs match that search." }
+        if older > 0 { return "The \(recent) newest jobs. Search finds any job. Hold a job for 3 seconds to rename or delete it." }
         return "Newest first. Hold a job for 3 seconds to rename or delete it."
+    }
+
+    private func olderJobsRow(_ count: Int) -> some View {
+        Button { showOlder.toggle() } label: {
+            FieldCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Older jobs (\(count))").font(InterFont.body(18, weight: .semibold, relative: .headline))
+                        Text(showOlder ? "Tap to hide them." : "Tap to show them. Search finds them too.")
+                            .font(InterFont.body(15, relative: .subheadline))
+                            .foregroundStyle(Palette.muted(scheme))
+                    }
+                    Spacer()
+                    Image(systemName: showOlder ? "chevron.up" : "chevron.down").foregroundStyle(Palette.muted(scheme))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showOlder ? "Showing" : "Hidden")
     }
 
     private var emptyLine: String {
@@ -395,6 +431,8 @@ struct HomeView: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Search work orders", text: $query, prompt: Text("Number, customer, city, address, or job details"))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 if !query.isEmpty {
                     Button("Clear") { query = ""; debounced = "" }
                 }

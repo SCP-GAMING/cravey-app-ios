@@ -72,7 +72,7 @@ enum AddressLookup {
             URLQueryItem(name: "q", value: query),
         ]
         var request = URLRequest(url: parts.url!)
-        request.setValue("com.fieldjobkit.app/1.17.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.18.0", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw LookupError.offline
@@ -115,7 +115,7 @@ enum RoadRouter {
     static func route(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double) async -> (miles: Double, minutes: Int)? {
         guard let url = URL(string: osrmRouteURL(fromLat: fromLat, fromLng: fromLng, toLat: toLat, toLng: toLng)) else { return nil }
         var request = URLRequest(url: url)
-        request.setValue("com.fieldjobkit.app/1.17.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.18.0", forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (object["code"] as? String) == "Ok",

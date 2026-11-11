@@ -146,34 +146,82 @@ public struct JobStore: Sendable {
     }
 
     public func listJobs() -> [JobSummary] {
+        Self.sorted(jobFolders().map { summary(for: $0) })
+    }
+
+    /// Every job folder, in no particular order.
+    public func jobFolders() -> [URL] {
         guard let children = try? fileManager.contentsOfDirectory(
             at: root,
             includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
             options: [.skipsHiddenFiles]
         ) else { return [] }
-        var jobs: [JobSummary] = []
-        for folder in children {
-            guard isManagedJobFolder(folder) else { continue }
-            let draft = (try? read(folder: folder)) ?? JobDraft(workOrder: folder.lastPathComponent, folderName: folder.lastPathComponent)
-            let updated = latestActivity(folder)
-            jobs.append(JobSummary(
-                folder: folder,
-                workOrder: draft.workOrder.isEmpty ? folder.lastPathComponent : draft.workOrder,
-                customerName: draft.customerName,
-                cityState: draft.cityState,
-                updatedAt: updated,
-                photoCount: fileCount(folder.appendingPathComponent(Self.photos)),
-                videoCount: fileCount(folder.appendingPathComponent(Self.videos)),
-                pdfCount: fileCount(folder.appendingPathComponent(Self.pdfs)),
-                receiptCount: fileCount(folder.appendingPathComponent(Self.receipts)),
-                customerAddress: draft.customerAddress,
-                status: draft.status
-            ))
-        }
-        return jobs.sorted { left, right in
+        return children.filter { isManagedJobFolder($0) }
+    }
+
+    /// What a Jobs card shows for one job. Reads job.json and counts the job's files.
+    public func summary(for folder: URL) -> JobSummary {
+        let draft = (try? read(folder: folder)) ?? JobDraft(workOrder: folder.lastPathComponent, folderName: folder.lastPathComponent)
+        return JobSummary(
+            folder: folder,
+            workOrder: draft.workOrder.isEmpty ? folder.lastPathComponent : draft.workOrder,
+            customerName: draft.customerName,
+            cityState: draft.cityState,
+            updatedAt: latestActivity(folder),
+            photoCount: fileCount(folder.appendingPathComponent(Self.photos)),
+            videoCount: fileCount(folder.appendingPathComponent(Self.videos)),
+            pdfCount: fileCount(folder.appendingPathComponent(Self.pdfs)),
+            receiptCount: fileCount(folder.appendingPathComponent(Self.receipts)),
+            customerAddress: draft.customerAddress,
+            status: draft.status
+        )
+    }
+
+    /// Newest activity first, so a long list opens on the jobs touched recently.
+    public static func sorted(_ jobs: [JobSummary]) -> [JobSummary] {
+        jobs.sorted { left, right in
             if left.updatedAt != right.updatedAt { return left.updatedAt > right.updatedAt }
             return left.workOrder.lowercased() < right.workOrder.lowercased()
         }
+    }
+
+    /// Changes when any file in the job changes. Nil when it can't be worked out, and then
+    /// the job has to be read in full. The Imported folder is walked all the way down because
+    /// moving a file out of an import changes only the folder it sat in.
+    public func jobStamp(_ folder: URL) -> String? {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey]
+        func entry(_ url: URL, name: String) -> FolderEntry {
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            return FolderEntry(
+                name: name,
+                isDir: values?.isDirectory ?? false,
+                modified: values?.contentModificationDate?.timeIntervalSince1970
+            )
+        }
+        guard let children = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: []) else {
+            return nil
+        }
+        let entries = children.map { entry($0, name: $0.lastPathComponent) }
+        var archive: [FolderEntry] = []
+        let imported = folder.appendingPathComponent("Imported", isDirectory: true)
+        if entries.contains(where: { $0.isDir && $0.name == "Imported" }) {
+            guard let walker = fileManager.enumerator(at: imported, includingPropertiesForKeys: keys, options: []) else {
+                return nil
+            }
+            let base = imported.standardizedFileURL.path
+            for case let url as URL in walker {
+                let path = url.standardizedFileURL.path
+                let relative = path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path
+                let found = entry(url, name: relative)
+                // Folders show files coming and going. review.json is the one file saved in place.
+                if found.isDir || url.lastPathComponent == "review.json" { archive.append(found) }
+            }
+        }
+        return JobListCache.stamp(
+            folderModified: modified(folder).timeIntervalSince1970,
+            children: entries,
+            archive: archive
+        )
     }
 
     public func listMedia(folder: URL) -> [SavedFile] {

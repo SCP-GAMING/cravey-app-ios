@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     @Published var confirmSelectedDelete = false
     @Published var searchRecords: [String: JobSearchRecord] = [:]
     @Published var importedFlags: [String: Bool] = [:]
+    /// What the last reload read for each job, by folder path. See `refreshJobs`.
+    private var loadedJobs: [String: LoadedJob] = [:]
     @Published var pdfReady: PdfReady?
     @Published var fileMenu: SavedFile?
     @Published var moveQueue: [SavedFile] = []
@@ -163,25 +165,47 @@ final class AppModel: ObservableObject {
         refreshJobs()
     }
 
+    /// Reloads the Jobs list. A job whose files have not changed since the last reload is not
+    /// read again, so coming back to this page stays quick when there are many jobs.
     func refreshJobs() {
-        jobs = store.listJobs()
-        var records: [String: JobSearchRecord] = [:]
-        var flags: [String: Bool] = [:]
-        for job in jobs {
-            let draft = (try? store.read(folder: job.folder)) ?? JobDraft(workOrder: job.workOrder, folderName: job.folder.lastPathComponent)
-            records[job.folder.path] = JobSearch.fromParts(
-                draft: draft,
-                checklist: store.readChecklist(folder: job.folder),
-                materials: store.readMaterials(folder: job.folder),
-                receipts: store.readReceipts(folder: job.folder)
-            )
-            flags[job.folder.path] = showImportedPill(
-                movable: movableArchiveCount(job.folder),
-                review: readReview(job.folder)
-            )
+        var summaries: [JobSummary] = []
+        var cache: [String: LoadedJob] = [:]
+        for jobFolder in store.jobFolders() {
+            let key = jobFolder.path
+            // The stamp is taken before the files are read, so a save that lands in between
+            // only causes one extra read next time.
+            let stamp = store.jobStamp(jobFolder)
+            let loaded: LoadedJob
+            if let stamp, let hit = loadedJobs[key], hit.stamp == stamp {
+                loaded = hit
+            } else {
+                let summary = store.summary(for: jobFolder)
+                let draft = (try? store.read(folder: jobFolder)) ?? JobDraft(workOrder: summary.workOrder, folderName: jobFolder.lastPathComponent)
+                loaded = LoadedJob(
+                    stamp: stamp,
+                    summary: summary,
+                    record: JobSearch.fromParts(
+                        draft: draft,
+                        checklist: store.readChecklist(folder: jobFolder),
+                        materials: store.readMaterials(folder: jobFolder),
+                        receipts: store.readReceipts(folder: jobFolder)
+                    ),
+                    imported: showImportedPill(
+                        movable: movableArchiveCount(jobFolder),
+                        review: readReview(jobFolder)
+                    )
+                )
+            }
+            cache[key] = loaded
+            summaries.append(loaded.summary)
         }
-        searchRecords = records
-        importedFlags = flags
+        loadedJobs = cache
+        let sorted = JobStore.sorted(summaries)
+        if sorted != jobs { jobs = sorted }
+        let records = cache.mapValues(\.record)
+        if records != searchRecords { searchRecords = records }
+        let flags = cache.mapValues(\.imported)
+        if flags != importedFlags { importedFlags = flags }
     }
 
     func onForeground() {
@@ -1042,4 +1066,12 @@ extension AppModel {
 struct SharePayload: Identifiable {
     let id = UUID()
     let urls: [URL]
+}
+
+/// One job as the Jobs list last read it. `stamp` is nil when it could not be worked out.
+struct LoadedJob {
+    let stamp: String?
+    let summary: JobSummary
+    let record: JobSearchRecord
+    let imported: Bool
 }

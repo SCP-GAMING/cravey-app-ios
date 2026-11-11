@@ -2,13 +2,34 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.17.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.18.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.18.0 (build 47)  -  November 11, 2026
+======================================================================
+
+Matches the Android app 1.18.0. Compiled and tested on a GitHub Mac. Not yet tried on a real
+iPhone, so the maps hand-off still needs a first run on a phone.
+
+Changed
+- Navigate opens the place screen in the maps app, never driving directions. The address is
+  checked there and the trip is started with the maps app's own Directions button. This covers
+  the customer address, planner pins, "Go to the street", and "Go to the town". A confirmed
+  address opens as a pin at its checked spot, named with the full address. The planner's
+  whole-day route is unchanged.
+- The Jobs page lists the 5 newest jobs. The rest sit behind an "Older jobs" row that opens and
+  closes. Typing in search or picking a status lists every match from all jobs.
+- The Jobs list is faster with many jobs. A job is read again only when one of its files has
+  changed, and job cards are built as they scroll into view.
+- The search box no longer capitalizes or autocorrects what is typed. Search already ignored
+  upper and lower case.
 
 
 ======================================================================

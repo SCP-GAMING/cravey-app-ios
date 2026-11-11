@@ -735,39 +735,48 @@ public func googleMapsWebURL(originLat: Double, originLng: Double, destLat: Doub
     return base
 }
 
+// Navigate opens the place in a maps app the way a search does, so the address can be checked
+// there before a trip is started. None of these links starts driving directions.
+
+private func mapsPoint(_ lat: Double, _ lng: Double) -> String {
+    String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), lat, lng)
+}
+
+private func mapsQuery(_ value: String) -> String {
+    var allowed = CharacterSet.urlQueryAllowed
+    allowed.remove(charactersIn: "&+=?#")
+    return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+}
+
+/// With coordinates, a pin at that exact spot named with the address. Without, a search for the address.
 public func appleMapsURL(lat: Double?, lng: Double?, address: String) -> URL? {
-    if let lat, let lng {
-        let point = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), lat, lng)
-        return URL(string: "https://maps.apple.com/?daddr=\(point.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? point)&dirflg=d")
-    }
     let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let lat, let lng {
+        let point = mapsPoint(lat, lng)
+        let name = trimmed.isEmpty ? point : trimmed
+        return URL(string: "https://maps.apple.com/?ll=\(point)&q=\(mapsQuery(name))")
+    }
     guard !trimmed.isEmpty else { return nil }
-    let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-    return URL(string: "https://maps.apple.com/?daddr=\(encoded)&dirflg=d")
+    return URL(string: "https://maps.apple.com/?q=\(mapsQuery(trimmed))")
 }
 
 public func googleMapsAppURL(lat: Double?, lng: Double?, address: String) -> URL? {
-    let target: String
     if let lat, let lng {
-        target = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), lat, lng)
-    } else {
-        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        target = trimmed
+        let point = mapsPoint(lat, lng)
+        return URL(string: "comgooglemaps://?q=\(point)&center=\(point)")
     }
-    let encoded = target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? target
-    return URL(string: "comgooglemaps://?daddr=\(encoded)&directionsmode=driving")
+    let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    return URL(string: "comgooglemaps://?q=\(mapsQuery(trimmed))")
 }
 
 public func wazeURL(lat: Double?, lng: Double?, address: String) -> URL? {
     if let lat, let lng {
-        let point = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"), lat, lng)
-        return URL(string: "waze://?ll=\(point)&navigate=yes")
+        return URL(string: "waze://?ll=\(mapsPoint(lat, lng))")
     }
     let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
-    let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-    return URL(string: "waze://?q=\(encoded)&navigate=yes")
+    return URL(string: "waze://?q=\(mapsQuery(trimmed))")
 }
 
 public func googleMapsAppDayURL(originLat: Double, originLng: Double, destLat: Double, destLng: Double, waypoints: [(Double, Double)]) -> URL? {
@@ -1041,7 +1050,7 @@ public func pdfBreakFor(currentY: Double, blockHeight: Double, pageBottom: Doubl
 
 public let storageLine = "New jobs are saved in On My iPhone > The Cravey App > FieldJobKit, where the Files app can open them."
 public let companyFooter = "Cravey Contractors LLC- Revised on 10/17/2026"
-public let appVersionLabel = "1.17.0"
+public let appVersionLabel = "1.18.0"
 public let galleryNote = "Photos and videos are compressed as they are saved. A photo or video taken with the camera gets a small work order number in the bottom right. Videos in this job are named with _compressed. The originals on your phone stay as they are. Check files to share or delete them. Delete removes the copy in this job. The original on your phone stays. Hold a file name to select it."
 
 // MARK: - Navigation address

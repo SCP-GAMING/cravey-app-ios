@@ -1,0 +1,48 @@
+# Checks that the iPhone app compiles and the logic tests pass, on a GitHub Mac.
+# It does not sign the app or send anything to Apple. Xcode on your own Mac does that.
+name: iOS check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Logic tests
+        working-directory: CraveyCore
+        run: |
+          set -o pipefail
+          swift test 2>&1 | grep -E "error:|failed|Executed|READ |SCANNED |TILTED |skipped" | head -150
+
+      - name: Build the app for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project CraveyApp.xcodeproj -scheme CraveyApp \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | grep -E "error:|BUILD (SUCCEEDED|FAILED)|\*\* " | head -150
+
+      - name: Start the app in a simulator and make sure it stays open
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "Simulator: $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b | tail -1
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/CraveyApp.app
+          xcrun simctl launch "$DEVICE" com.fieldjobkit.app
+          sleep 20
+          if xcrun simctl spawn "$DEVICE" launchctl list | grep -q fieldjobkit; then
+            echo "APP STILL RUNNING AFTER 20 SECONDS"
+          else
+            echo "APP CLOSED BY ITSELF"
+            exit 1
+          fi

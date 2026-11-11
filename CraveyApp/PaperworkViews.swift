@@ -36,9 +36,13 @@ struct WorkOrderView: View {
                         HStack {
                             Text(photo.fileName).lineLimit(1)
                             Spacer()
-                            Button("Before") { model.updateDraft { draft in draft.reportPhotos[index].tag = toggleReportTag(current: photo.tag, tapped: "BEFORE") } }
-                            Button("After") { model.updateDraft { draft in draft.reportPhotos[index].tag = toggleReportTag(current: photo.tag, tapped: "AFTER") } }
                             Button("Remove") { model.updateDraft { $0.reportPhotos.removeAll { $0.fileName == photo.fileName } } }
+                        }
+                        PhotoLabelChips(selected: photo.tag) { code in
+                            model.updateDraft { draft in
+                                guard draft.reportPhotos.indices.contains(index), draft.reportPhotos[index].fileName == photo.fileName else { return }
+                                draft.reportPhotos[index].tag = code
+                            }
                         }
                         TextField("Caption", text: caption(photo.fileName))
                             .textFieldStyle(.roundedBorder)
@@ -160,11 +164,16 @@ private struct ReportPhotoPicker: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
+                        // Photos already on the report keep their place, caption, and tag. New ones go
+                        // on the end in gallery order, starting with their gallery label.
+                        let available = model.media.filter { $0.kind == .photo }.map(\.name)
                         model.updateDraft { draft in
-                            let existing = Dictionary(uniqueKeysWithValues: draft.reportPhotos.map { ($0.fileName, $0) })
-                            draft.reportPhotos = chosen.map { name in
-                                existing[name] ?? ReportPhoto(fileName: name, tag: nil, caption: "")
-                            }
+                            draft.reportPhotos = commitReportPhotoSelection(
+                                existing: draft.reportPhotos,
+                                chosen: chosen,
+                                available: available,
+                                labels: draft.photoLabels
+                            )
                         }
                         model.reportPicker = false
                     }

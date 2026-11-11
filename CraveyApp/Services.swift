@@ -28,7 +28,9 @@ enum AddressLookup {
     static func lookup(_ raw: String) async throws -> [GeoHit] {
         let query = singleLine(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty { return [] }
-        let local = try await phoneLookup(query)
+        // The phone's own lookup reports "nothing found" as an error. That must not stop the
+        // second lookup from running, so any failure here just counts as no results.
+        let local = (try? await phoneLookup(query)) ?? []
         let kept = local.filter { isContinentalUS(countryCode: $0.country, admin: $0.admin, latitude: $0.lat, longitude: $0.lng) }
         if !kept.isEmpty { return kept.map { GeoHit(label: $0.label, lat: $0.lat, lng: $0.lng) } }
         return try await nominatim(query)
@@ -57,7 +59,7 @@ enum AddressLookup {
         }
     }
 
-    private static func nominatim(_ query: String) async throws -> [GeoHit] {
+    static func nominatim(_ query: String) async throws -> [GeoHit] {
         let wait = 1 - Date().timeIntervalSince(lastNominatim)
         if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
         lastNominatim = Date()
@@ -70,7 +72,7 @@ enum AddressLookup {
             URLQueryItem(name: "q", value: query),
         ]
         var request = URLRequest(url: parts.url!)
-        request.setValue("com.fieldjobkit.app/1.14.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.17.0", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw LookupError.offline
@@ -113,7 +115,7 @@ enum RoadRouter {
     static func route(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double) async -> (miles: Double, minutes: Int)? {
         guard let url = URL(string: osrmRouteURL(fromLat: fromLat, fromLng: fromLng, toLat: toLat, toLng: toLng)) else { return nil }
         var request = URLRequest(url: url)
-        request.setValue("com.fieldjobkit.app/1.14.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.17.0", forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (object["code"] as? String) == "Ok",
@@ -165,7 +167,8 @@ final class PlannerModel: ObservableObject {
             try? FileManager.default.removeItem(at: bak)
             try? FileManager.default.copyItem(at: url, to: bak)
         }
-        try? data.write(to: tmp, options: .atomic)
+        // If the new copy can't be written (a full phone), the saved file is left as it is.
+        guard (try? data.write(to: tmp, options: .atomic)) != nil else { return }
         if FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: url) }
         try? FileManager.default.moveItem(at: tmp, to: url)
     }
@@ -249,7 +252,8 @@ final class MileageModel: ObservableObject {
             try? FileManager.default.removeItem(at: bak)
             try? FileManager.default.copyItem(at: url, to: bak)
         }
-        try? data.write(to: tmp, options: .atomic)
+        // If the new copy can't be written (a full phone), the saved file is left as it is.
+        guard (try? data.write(to: tmp, options: .atomic)) != nil else { return }
         if FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: url) }
         try? FileManager.default.moveItem(at: tmp, to: url)
     }

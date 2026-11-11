@@ -70,6 +70,21 @@ final class AppModel: ObservableObject {
     @Published var pendingReplaceName: String?
     @Published var pendingReplaceHit: GeoHit?
     @Published var clearPlannerFields = false
+    /// The label given to photos as they are taken or added. Nil means no label.
+    @Published var captureLabel: String?
+    /// The photo whose label is being chosen in the gallery.
+    @Published var labelTarget: SavedFile?
+    /// The photo open in the text bubble editor.
+    @Published var markupTarget: SavedFile?
+    /// What the Finish job check found, while its sheet is up.
+    @Published var finishReview: FinishReview?
+    /// Set when Navigate could not confirm the address in the typed town.
+    @Published var addressDoubt: AddressDoubt?
+    var checkingAddress = false
+    var cameraRunSaved = 0
+    var cameraRunFailed = 0
+    var cameraRunPending = 0
+    var cameraRunEnded = false
     var addressPick: ((GeoHit) -> Void)?
 
     let store: JobStore
@@ -142,12 +157,10 @@ final class AppModel: ObservableObject {
 
     var folderURL: URL? { folder }
 
+    /// A fresh start opens on the Jobs list, the same as the Android app. A job stays up while
+    /// the app is only in the background, because nothing here runs again until a new launch.
     func resumeLastJobIfNeeded() {
         refreshJobs()
-        guard path.isEmpty, let saved = defaults.string(forKey: JobStore.currentJobKey) else { return }
-        let url = resolvedJobPath(saved)
-        guard store.isManagedJobFolder(url) else { return }
-        open(folder: url)
     }
 
     func refreshJobs() {
@@ -177,7 +190,9 @@ final class AppModel: ObservableObject {
         if path.isEmpty { refreshJobs() }
     }
 
-    func startJob(_ raw: String) {
+    /// `scanned` is what "Scan work order" read off the paper. It fills only the customer boxes
+    /// that are still empty, so opening a job that already exists never replaces what was typed.
+    func startJob(_ raw: String, scanned: ScannedCustomer? = nil) {
         guard busy == nil else { return }
         guard let name = WorkOrderNames.sanitize(raw) else {
             alertMessage = "Enter a work order number using letters, numbers, spaces, or dashes."
@@ -193,6 +208,14 @@ final class AppModel: ObservableObject {
                 try store.write(created, to: opened)
             }
             open(folder: opened)
+            if let scanned, folder?.standardizedFileURL == opened.standardizedFileURL {
+                updateDraft { draft in
+                    if draft.customerName.trimmingCharacters(in: .whitespaces).isEmpty { draft.customerName = scanned.name }
+                    if draft.customerAddress.trimmingCharacters(in: .whitespaces).isEmpty { draft.customerAddress = scanned.address }
+                    if draft.cityState.trimmingCharacters(in: .whitespaces).isEmpty { draft.cityState = scanned.cityState }
+                    if draft.customerPhone.trimmingCharacters(in: .whitespaces).isEmpty { draft.customerPhone = scanned.phone }
+                }
+            }
             notice = existing == nil ? "Job folder created." : "Opened the existing job."
         } catch {
             alertMessage = error.localizedDescription
@@ -355,9 +378,11 @@ final class AppModel: ObservableObject {
         busy = "Compressing photos…"
         let directory = store.directory(for: kind, in: folder)
         let prefix = kind == .receipt ? "receipt" : "photo"
+        let label = kind == .photo ? captureLabel : nil
         Task {
             var saved = 0
             var failed = 0
+            var labeled: [String] = []
             for image in images {
                 guard let data = MediaImport.jpegData(from: image, stamp: stamp, verySmall: kind != .receipt) else {
                     failed += 1
@@ -367,8 +392,14 @@ final class AppModel: ObservableObject {
                 do {
                     try data.write(to: dest, options: .atomic)
                     saved += 1
+                    labeled.append(dest.lastPathComponent)
                 } catch {
                     failed += 1
+                }
+            }
+            if let label, !labeled.isEmpty, self.folder?.standardizedFileURL == folder.standardizedFileURL {
+                updateDraft { draft in
+                    for name in labeled { draft.photoLabels = PhotoLabels.set(draft.photoLabels, fileName: name, code: label) }
                 }
             }
             reloadMedia()
@@ -484,6 +515,7 @@ final class AppModel: ObservableObject {
                     for index in draft.reportPhotos.indices where draft.reportPhotos[index].fileName == file.name {
                         draft.reportPhotos[index].fileName = updated.lastPathComponent
                     }
+                    draft.photoLabels = PhotoLabels.rename(draft.photoLabels, from: file.name, to: updated.lastPathComponent)
                 }
             }
             if selected.remove(file.url.path) != nil {
@@ -495,35 +527,37 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The rows of a file's "More" menu, in order. The menu and the tap handler both read this
+    /// one list, so a row can never do a different row's job.
+    func fileMenuActions() -> [FileMenuAction] {
+        guard let file = fileMenu else { return [] }
+        var actions: [FileMenuAction] = [.open]
+        if fileMenuIncludesShare { actions += [.share, .print] }
+        if file.kind == .photo { actions += [.label, .bubbles] }
+        actions += [.move, .save, .rename, .delete]
+        return actions
+    }
+
     func chooseFileMenu(_ index: Int) {
         guard let file = fileMenu else { return }
+        let actions = fileMenuActions()
         fileMenu = nil
-        var cursor = 0
-        func take(_ title: String) -> Bool {
-            if cursor == index { return true }
-            cursor += 1
-            return false
-        }
-        if take("Open") { previewURL = file.url; return }
-        if fileMenuIncludesShare {
-            if take("Share") { sharePayload = SharePayload(urls: [file.url]); return }
-            if take("Print") {
-                printFile(file.url, jobName: "\(draft.workOrder) - \(pdfKind(file.url))")
-                return
-            }
-        }
-        if take("Move") {
+        guard actions.indices.contains(index) else { return }
+        switch actions[index] {
+        case .open: previewURL = file.url
+        case .share: sharePayload = SharePayload(urls: [file.url])
+        case .print: printFile(file.url, jobName: "\(draft.workOrder) - \(pdfKind(file.url))")
+        case .label: labelTarget = file
+        case .bubbles: markupTarget = file
+        case .move:
             moveQueue = [file]
             showMovePicker = true
-            return
-        }
-        if take("Save") { askSave(urls: [file.url]); return }
-        if take("Rename") {
+        case .save: askSave(urls: [file.url])
+        case .rename:
             renameText = file.name
             filePendingRename = file
-            return
+        case .delete: filePendingDelete = file
         }
-        if take("Delete") { filePendingDelete = file }
     }
 
     func toggleSelected(_ file: SavedFile) {
@@ -588,6 +622,8 @@ final class AppModel: ObservableObject {
             folder = url
             defaults.set(relativeJobPath(url), forKey: JobStore.currentJobKey)
             selected = []
+            captureLabel = nil
+            finishReview = nil
             reloadMedia()
             path = NavigationPath()
             path.append(Route.job)
@@ -702,6 +738,41 @@ final class AppModel: ObservableObject {
             }
         }
     }
+}
+
+enum FileMenuAction: Equatable {
+    case open, share, print, label, bubbles, move, save, rename, delete
+
+    var title: String {
+        switch self {
+        case .open: return "Open"
+        case .share: return "Share"
+        case .print: return "Print"
+        case .label: return "Label"
+        case .bubbles: return "Add text bubbles"
+        case .move: return "Move to another job"
+        case .save: return "Save to phone"
+        case .rename: return "Rename"
+        case .delete: return "Delete"
+        }
+    }
+}
+
+/// What the Finish job check looked at and what it found missing.
+struct FinishReview: Identifiable {
+    let id = UUID()
+    let facts: FinishFacts
+    let issues: [FinishIssue]
+}
+
+/// Navigate could not confirm the typed address. `lat` and `lng` are set when the street was
+/// found in the right town but the house number was not.
+struct AddressDoubt: Identifiable {
+    let id = UUID()
+    let street: String
+    let cityState: String
+    var lat: Double?
+    var lng: Double?
 }
 
 enum Route: Hashable {
@@ -828,6 +899,7 @@ extension AppModel {
         if kind == .photo {
             updateDraft { draft in
                 draft.reportPhotos = removeReportPhotos(draft.reportPhotos, names: [name])
+                draft.photoLabels = PhotoLabels.remove(draft.photoLabels, fileNames: [name])
             }
         }
         if receiptEditing == name { receiptEditing = nil }

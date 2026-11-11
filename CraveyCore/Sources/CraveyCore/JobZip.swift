@@ -27,6 +27,10 @@ public enum JobZip {
             throw JobZipError.rejected(JobImportRules.damaged)
         }
         let root = folder.lastPathComponent
+        // The phone can hand back the same folder as /var/... or /private/var/..., so both
+        // sides are resolved before one is cut off the front of the other. Without this a
+        // file could be zipped as "private/job.json" and the other phone would not find it.
+        let folderPath = folder.resolvingSymlinksInPath().path
         var paths: [(String, URL, Bool, Date)] = []
         if let enumerator = fileManager.enumerator(
             at: folder,
@@ -36,7 +40,9 @@ public enum JobZip {
             for case let url as URL in enumerator {
                 let base = url.lastPathComponent
                 if base == ".DS_Store" || base.hasPrefix("._") || base.hasSuffix(".tmp") { continue }
-                let relative = url.path.replacingOccurrences(of: folder.path, with: "")
+                let filePath = url.resolvingSymlinksInPath().path
+                guard filePath.hasPrefix(folderPath + "/") else { continue }
+                let relative = String(filePath.dropFirst(folderPath.count))
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 if relative == JobImportRules.archiveDir || relative.hasPrefix(JobImportRules.archiveDir + "/") {
                     enumerator.skipDescendants()

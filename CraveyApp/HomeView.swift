@@ -30,6 +30,7 @@ struct RootView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             watermark
+            FeaturePresenter()
             if model.busy != nil {
                 Color.black.opacity(0.4).ignoresSafeArea()
                 VStack(spacing: 16) {
@@ -246,16 +247,7 @@ struct RootView: View {
         Binding(get: { model.previewURL.map { PreviewItem(url: $0) } }, set: { model.previewURL = $0?.url })
     }
     private var fileMenuRows: [(String, Bool)] {
-        var rows = [("Open", false)]
-        if model.fileMenuIncludesShare {
-            rows.append(("Share", false))
-            rows.append(("Print", false))
-        }
-        rows.append(("Move to another job", false))
-        rows.append(("Save to phone", false))
-        rows.append(("Rename", false))
-        rows.append(("Delete", true))
-        return rows
+        model.fileMenuActions().map { ($0.title, $0 == .delete) }
     }
 
     @ViewBuilder private var watermark: some View {
@@ -384,8 +376,8 @@ struct HomeView: View {
     private var startCard: some View {
         FieldCard {
             Text("Start a job").font(InterFont.body(18, weight: .semibold, relative: .headline))
-            MutedText(text: "Enter the work order number. The app creates a folder for the photos, videos, and PDFs.")
-            TextField("Work order number", text: $workOrder, prompt: Text("WO-12345"))
+            MutedText(text: "Enter the work order number, or scan the printed work order. The app creates a folder for the photos, videos, and PDFs.")
+            TextField("Work order number", text: $workOrder, prompt: Text("72123"))
                 .textInputAutocapitalization(.characters)
                 .submitLabel(.done)
                 .onSubmit { model.startJob(workOrder); workOrder = "" }
@@ -394,6 +386,7 @@ struct HomeView: View {
                 model.startJob(workOrder)
                 workOrder = ""
             }
+            ScanButton(forNewJob: true)
         }
     }
 

@@ -68,6 +68,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
     public var problems: [ProblemEntry]
     public var rewrites: [RewriteItem]
     public var reportPhotos: [ReportPhoto]
+    /// Photo file name to its quick label (see PhotoLabels). Absent on jobs saved before labels existed.
+    public var photoLabels: [String: String]
     /// Absent on jobs saved before statuses existed. Never inferred.
     public var status: String?
 
@@ -85,6 +87,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
         problems: [ProblemEntry] = [],
         rewrites: [RewriteItem] = [],
         reportPhotos: [ReportPhoto] = [],
+        photoLabels: [String: String] = [:],
         status: String? = nil
     ) {
         self.version = version
@@ -100,12 +103,13 @@ public struct JobDraft: Codable, Equatable, Sendable {
         self.problems = problems
         self.rewrites = rewrites
         self.reportPhotos = reportPhotos
+        self.photoLabels = photoLabels
         self.status = status
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, workOrder, folderName, cityState, customerName, customerAddress, customerPhone
-        case technician1, technician2, reportDate, problems, rewrites, reportPhotos, status
+        case technician1, technician2, reportDate, problems, rewrites, reportPhotos, photoLabels, status
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +127,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
         problems = try container.decodeIfPresent([ProblemEntry].self, forKey: .problems) ?? []
         rewrites = try container.decodeIfPresent([RewriteItem].self, forKey: .rewrites) ?? []
         reportPhotos = try container.decodeIfPresent([ReportPhoto].self, forKey: .reportPhotos) ?? []
+        // A file with something unexpected under photoLabels still opens. The labels are just left off.
+        photoLabels = (try? container.decodeIfPresent([String: String].self, forKey: .photoLabels)) ?? [:]
         status = try container.decodeIfPresent(String.self, forKey: .status)
     }
 
@@ -141,6 +147,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
         try container.encode(problems, forKey: .problems)
         try container.encode(rewrites, forKey: .rewrites)
         try container.encode(reportPhotos, forKey: .reportPhotos)
+        try container.encode(photoLabels, forKey: .photoLabels)
         if let status = JobStatuses.parse(status) {
             try container.encode(status, forKey: .status)
         }
@@ -161,6 +168,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
         }
         copy.customerPhone = PhoneNumbers.filterTyped(customerPhone)
         copy.reportPhotos = cleanedReportPhotos(reportPhotos)
+        copy.photoLabels = PhotoLabels.cleaned(photoLabels)
         copy.status = JobStatuses.parse(status)
         copy.problems = problemsFixed.isEmpty ? [ProblemEntry(id: newID())] : problemsFixed
         let rewritesFixed = rewrites.map { item -> RewriteItem in

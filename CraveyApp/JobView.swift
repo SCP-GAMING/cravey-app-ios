@@ -12,6 +12,7 @@ struct JobView: View {
                 FieldCard {
                     Text("Job details").font(InterFont.body(18, weight: .semibold, relative: .headline))
                     statusRow
+                    ScanButton()
                     field("City and state", text: city, limit: 240)
                     field("Customer name", text: customer, limit: 240)
                     HStack {
@@ -65,6 +66,7 @@ struct JobView: View {
                 ForEach(pdfs) { file in
                     JobFileRow(file: file, includeSharePrint: true)
                 }
+                FinishCard()
                 Text("Folder").font(InterFont.body(18, weight: .semibold, relative: .headline))
                 Text(model.shortPath()).font(.body.weight(.semibold))
                 Text(model.absolutePath())

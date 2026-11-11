@@ -276,7 +276,35 @@ extension AppModel {
         case .missingCity:
             alertMessage = "Add the city and state in the City and state box first. Without the town, the maps app can pick the same street address in a different town."
         case .ready(let full):
-            openDirections(lat: nil, lng: nil, address: full)
+            let town = singleLine(draft.cityState).trimmingCharacters(in: .whitespacesAndNewlines)
+            let street = singleLine(draft.customerAddress).trimmingCharacters(in: .whitespacesAndNewlines)
+            // With no town typed there is nothing to check against. The address carries its own.
+            if town.isEmpty {
+                openDirections(lat: nil, lng: nil, address: full)
+                return
+            }
+            if checkingAddress { return }
+            if !network.online {
+                // No signal: the maps app gets the full typed address and does its own lookup.
+                openDirections(lat: nil, lng: nil, address: full)
+                return
+            }
+            checkingAddress = true
+            notice = "Checking the address…"
+            Task {
+                let verdict = await AddressCheck.check(street: street, cityState: town, full: full)
+                checkingAddress = false
+                switch verdict {
+                case .exact(let lat, let lng):
+                    openDirections(lat: lat, lng: lng, address: full)
+                case .street(let lat, let lng):
+                    addressDoubt = AddressDoubt(street: street, cityState: town, lat: lat, lng: lng)
+                case .unconfirmed:
+                    addressDoubt = AddressDoubt(street: street, cityState: town)
+                case .offline:
+                    openDirections(lat: nil, lng: nil, address: full)
+                }
+            }
         }
     }
 
@@ -316,6 +344,7 @@ extension AppModel {
                         await MainActor.run {
                             updateDraft { draft in
                                 draft.reportPhotos = removeReportPhotos(draft.reportPhotos, names: [file.name])
+                                draft.photoLabels = PhotoLabels.remove(draft.photoLabels, fileNames: [file.name])
                             }
                         }
                     }

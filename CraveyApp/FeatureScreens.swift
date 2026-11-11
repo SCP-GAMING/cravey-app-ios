@@ -90,6 +90,12 @@ struct SettingsView: View {
             tech1 = UserDefaults.standard.string(forKey: "tech_name_1") ?? ""
             tech2 = UserDefaults.standard.string(forKey: "tech_name_2") ?? ""
             home = UserDefaults.standard.string(forKey: "home_address") ?? ""
+            // A lookup cut short by closing the app would otherwise say "Checking..." forever,
+            // with no way to try again.
+            if model.homeGeocodeStatus == "checking" {
+                model.homeGeocodeStatus = "failed"
+                UserDefaults.standard.set("failed", forKey: "home_geocode_status")
+            }
         }
         .onDisappear {
             let t1 = String(singleLine(tech1).prefix(240))
@@ -98,7 +104,10 @@ struct SettingsView: View {
             UserDefaults.standard.set(t1, forKey: "tech_name_1")
             UserDefaults.standard.set(t2, forKey: "tech_name_2")
             UserDefaults.standard.set(homeText, forKey: "home_address")
-            Task { await geocodeHome(homeText) }
+            // An address that is already on the map is not looked up again every time Settings closes.
+            let located = UserDefaults.standard.string(forKey: "home_geocoded_for") ?? ""
+            let unchanged = homeText.trimmingCharacters(in: .whitespacesAndNewlines) == located && model.homeGeocodeStatus == "ok"
+            if !unchanged { Task { await geocodeHome(homeText) } }
         }
     }
 
@@ -444,7 +453,7 @@ final class CachedOSMOverlay: MKTileOverlay {
             return
         }
         var request = URLRequest(url: url(forTilePath: path))
-        request.setValue("com.fieldjobkit.app/1.14.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.17.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, error in
             if let data {
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)

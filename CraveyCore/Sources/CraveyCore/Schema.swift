@@ -69,8 +69,32 @@ public func sanitizeReportCaption(_ raw: String) -> String {
     String(raw.replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ").prefix(reportCaptionLimit))
 }
 
+/// The tag printed over a report photo is one of the photo labels: Before, After, Damage, Serial plate.
 public func normalizeReportTag(_ tag: String?) -> String? {
-    tag == "BEFORE" || tag == "AFTER" ? tag : nil
+    PhotoLabels.normalize(tag)
+}
+
+/// Keeps the report's photos in order: the ones already on it stay where they are, and newly
+/// picked ones go on the end, each starting with the label it was given in the gallery.
+/// `available` is the photo file names in the job, in the order the gallery shows them.
+public func commitReportPhotoSelection(
+    existing: [ReportPhoto],
+    chosen: Set<String>,
+    available: [String],
+    labels: [String: String] = [:]
+) -> [ReportPhoto] {
+    let present = Set(available)
+    var seen = Set<String>()
+    var kept: [ReportPhoto] = []
+    for photo in existing {
+        // A photo whose file has gone missing is not dropped just by opening the picker.
+        let stays = chosen.contains(photo.fileName) || !present.contains(photo.fileName)
+        if stays && seen.insert(photo.fileName).inserted { kept.append(photo) }
+    }
+    let added = available
+        .filter { chosen.contains($0) && seen.insert($0).inserted }
+        .map { ReportPhoto(fileName: $0, tag: PhotoLabels.normalize(labels[$0]), caption: "") }
+    return cleanedReportPhotos(kept + added)
 }
 
 public func toggleReportTag(current: String?, tapped: String) -> String? {

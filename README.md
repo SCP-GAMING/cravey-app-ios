@@ -1,6 +1,6 @@
 # The Cravey App for iOS
 
-SwiftUI app that follows the Android app, version 1.14.0 (build 44). There is no account and no cloud. Job files stay on the phone. The planner and the mileage log are the only screens that use the network, and they never upload a job. Jobs stay in the app's Documents folder, which the Files app shows as **On My iPhone → The Cravey App → FieldJobKit**.
+SwiftUI app that follows the Android app, version 1.17.0 (build 46). There is no account and no cloud. Job files stay on the phone. The planner and the mileage log are the only screens that use the network, and they never upload a job. Jobs stay in the app's Documents folder, which the Files app shows as **On My iPhone → The Cravey App → FieldJobKit**.
 
 `job.json`, `checklist.json`, and `materials.json` use the same field names as the Android app, so a copied job folder can be read by either version.
 
@@ -13,7 +13,7 @@ On a Mac:
 3. Choose an iPhone simulator or an iPhone running iOS 16 or newer. The target is iPhone only.
 4. Press Run.
 
-To put a build on a phone or TestFlight, use **Product → Archive**, then the Organizer. The bundle id is `com.fieldjobkit.app` and the version is 1.14.0 (build 44). Raise the build number for every new archive, the same way Android raises versionCode.
+To put a build on a phone or TestFlight, use **Product → Archive**, then the Organizer. The bundle id is `com.fieldjobkit.app` and the version is 1.17.0 (build 46). Raise the build number for every new archive, the same way Android raises versionCode.
 
 The logic tests do not need a device:
 
@@ -22,7 +22,7 @@ cd CraveyCore
 swift test
 ```
 
-This environment cannot compile the SwiftUI app. Run it from Xcode on a Mac.
+The **iOS check** under the repo's Actions tab builds the app on a GitHub Mac, runs these tests, and starts the app in a simulator. It does not sign the app or send anything to Apple. Putting the app on a phone still happens from Xcode on a Mac.
 
 ## How the project is split
 
@@ -36,6 +36,11 @@ Copies of the handoff and both app summaries are in `docs/`:
 - [ANDROID_APP_SUMMARY.txt](docs/ANDROID_APP_SUMMARY.txt)
 
 ## What matches the Android app
+
+- **Scan work order** on the Jobs page and **Scan customer info** on a job read a photo of the printed work order on the phone (Apple's Vision text reader). The job number is the last part of the Serial # without its letter: `CAV260GA26-72123A` is job `72123`. The rules are in `CraveyCore/Sources/CraveyCore/CustomerScan.swift` and match Android's `CustomerScan.kt`.
+- **Navigate** looks the address up and checks it is in the typed City and state before a maps app opens (`TownCheck.swift`).
+- **Text bubbles** on photos, **photo labels** (Before, After, Damage, Serial plate, saved in `job.json` as `photoLabels`), the camera that stays open for photos, and **Finish job**.
+- A fresh start opens on the Jobs list.
 
 - Start a job, search under the Start job button, newest jobs first, and hold a job for 3 seconds to delete it.
 - Start job stays light until a work order number is typed.

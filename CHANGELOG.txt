@@ -2,7 +2,7 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.14.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.17.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
@@ -10,6 +10,69 @@ Newest version first.
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
 
+
+======================================================================
+1.17.0 (build 46)  -  November 10, 2026
+======================================================================
+
+Brought up to the Android app 1.17.0. Written and compiled on a GitHub Mac, where the app builds,
+starts in a simulator, and all 62 logic tests pass. Not yet tried on a real iPhone, so the camera,
+the photo reader, and the maps hand-off still need a first run on a phone.
+
+New
+- Scan work order (Jobs page, under Start job). A photo of the top of a printed Cavco repair order
+  starts the job. The job number is the last part of the Serial # without its letter
+  (CAV260GA26-72123A is job 72123), not the line that says "Work Order Number". The name, address,
+  city and state, and home phone are filled in too. If the job is already on the phone it opens and
+  only its empty boxes are filled.
+- Scan customer info (on a job). Reads the Owner Information section, or a homeowner email printout
+  with name, street, "City, ST ZIP", and phone. Phone (C), Phone (W), and Email are never taken. It
+  warns when the paper is for a different job number than the one open. The photo is read on the
+  phone and is never saved or sent anywhere.
+- Navigate checks the town. Before a maps app opens, the address is looked up and checked against
+  the City and state box. A match with the house number goes straight there. If the street is in the
+  right town but the map has no such house number, you can go to the street. If it can't be found in
+  that town, nothing opens until you choose, so maps can't send you to the same street in another
+  town. With no signal the typed address is handed to the maps app as before.
+- Text bubbles on photos (Gallery, a photo's More menu, Add text bubbles). A white label with a line
+  to a dot. Drag the label, drag the dot onto the problem, tap a label to change its words. Save
+  copy makes "<name> marked.jpg" next to the original, which is never changed.
+- Photo labels: Before, After, Damage, Serial plate. Chips above the photo buttons label the photos
+  taken or added next. A photo's More menu has Label. The label shows on the photo's row, is filled
+  in when the photo is added to the work order, and the work order's photo tags now offer all four.
+  Labels are saved in job.json the same way Android saves them.
+- The camera stays open for photos. After each photo the camera comes back for the next one. Cancel
+  ends the run and one message says how many were added. Videos and receipts are still one at a time.
+- Finish job (its own card on the job page). Lists what is missing (customer boxes, nothing written
+  on the work order, no photos, no signatures, checklist items not done, status not set), each line
+  tappable to go fix it. Nothing blocks finishing. It then makes a fresh work order PDF and opens
+  the share sheet with the job zip.
+- The app opens on the Jobs list after a fresh start instead of reopening the last job. A job stays
+  up while the app is only in the background.
+
+Fixed
+- Share folder and Save job zip could name the files inside the zip wrong on a real iPhone (for
+  example "private/job.json"), because the phone reports the same folder as /var/... and
+  /private/var/.... The other phone or the office would then not find the job in the zip.
+- The planner and the home address lookup gave up when the iPhone's own lookup found nothing,
+  instead of trying the second lookup. Rural addresses were the ones this hit.
+- Dollar amounts of $1,000 and up printed without the comma.
+- Picking photos for the work order shuffled their order each time. They now keep their order.
+- Two rows for the same receipt photo in a job file could close the app on the receipts screens.
+- Photo lists loaded every photo at full size just to draw the small picture, which used a lot of
+  memory in a job with many photos.
+- If the phone was full, saving the planner or the mileage log could delete the saved file. The
+  saved file is now left alone when the new copy can't be written.
+- The home address in Settings was looked up again every time Settings closed, and could be left
+  saying "Checking..." forever if the app closed mid-lookup.
+- The file menu's rows and what each row does now come from one list, so a row can't do another
+  row's job.
+- The logic tests could not be built before this. They build and all pass now.
+
+For whoever builds it
+- .github/workflows/ios-check.yml builds the app on a GitHub Mac, runs the logic tests, and starts
+  the app in a simulator. Run it from the Actions tab. It does not sign or upload anything.
+- Two new files in the CraveyApp target: ScanFeatures.swift and PhotoFeatures.swift.
 
 ======================================================================
 1.14.1 (build 45)  -  October 31, 2026

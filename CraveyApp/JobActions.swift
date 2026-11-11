@@ -58,9 +58,19 @@ struct JobFileRow: View {
                     .font(InterFont.body(16, weight: .semibold))
                     .lineLimit(2)
                     .onLongPressGesture(minimumDuration: 0.6) { model.toggleSelected(file) }
-                Text(byteLabel(file.url))
-                    .font(InterFont.body(13, relative: .footnote))
-                    .foregroundStyle(FieldColor.muted)
+                HStack(spacing: 8) {
+                    Text(byteLabel(file.url))
+                        .font(InterFont.body(13, relative: .footnote))
+                        .foregroundStyle(FieldColor.muted)
+                    if file.kind == .photo, let label = model.draft.photoLabels[file.name] {
+                        Text(PhotoLabels.display(label))
+                            .font(InterFont.body(12, weight: .semibold, relative: .caption))
+                            .foregroundStyle(FieldColor.navy)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .overlay(Capsule().stroke(FieldColor.navy, lineWidth: 1))
+                    }
+                }
             }
             Spacer(minLength: 0)
             Button {
@@ -177,12 +187,15 @@ struct CaptureButtons: View {
     @State private var videoItem: PhotosPickerItem?
     @State private var receiptItems: [PhotosPickerItem] = []
     @State private var camera: CameraPicker.Mode?
+    /// True after a job photo is taken, so the camera opens again when it closes.
+    @State private var cameraAgain = false
     var showReceipts = false
     var showGallery = true
 
     var body: some View {
         VStack(spacing: 8) {
             if showGallery {
+                CaptureLabelPicker()
                 HStack(spacing: 8) {
                     PhotosPicker(selection: $photoItems, maxSelectionCount: 20, matching: .images) { filled("Add photos") }
                         .disabled(model.busy != nil)
@@ -236,17 +249,31 @@ struct CaptureButtons: View {
                 videoItem = nil
             }
         }
-        .fullScreenCover(item: $camera) { mode in
+        .fullScreenCover(item: $camera, onDismiss: cameraClosed) { mode in
             CameraPicker(mode: mode) { image in
                 if showReceipts && !showGallery {
                     model.importImages([image], stamp: model.currentReceiptStamp(), kind: .receipt)
                 } else {
+                    // A job photo is saved in the background and the camera comes straight back.
                     let line = model.draft.workOrder.isEmpty ? "Work order" : model.draft.workOrder
-                    model.importImages([image], stamp: [line])
+                    model.importCameraPhoto(image, stamp: [line])
+                    cameraAgain = true
                 }
             } onVideo: { url in
                 model.importVideo(at: url, stamped: true)
             }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// After a job photo the camera opens again, so photos can be taken one after another.
+    /// Closing the camera without taking one ends the run.
+    private func cameraClosed() {
+        if cameraAgain {
+            cameraAgain = false
+            DispatchQueue.main.async { camera = .photo }
+        } else {
+            model.endCameraRun()
         }
     }
 
@@ -444,7 +471,7 @@ struct ReceiptDetailsSheet: View {
 
     private var nextMissing: String? {
         let names = model.media.filter { $0.kind == .receipt }.map(\.name)
-        let byName = Dictionary(uniqueKeysWithValues: model.receipts.map { ($0.fileName, $0) })
+        let byName = Dictionary(model.receipts.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
         return names.first { $0 != fileName && byName[$0]?.amountCents == nil }
     }
 
@@ -723,7 +750,7 @@ struct ReceiptsOverviewView: View {
         for job in model.jobs {
             let entries = model.store.readReceipts(folder: job.folder)
             let photos = model.store.listMedia(folder: job.folder).filter { $0.kind == .receipt }
-            let byName = Dictionary(uniqueKeysWithValues: entries.map { ($0.fileName, $0) })
+            let byName = Dictionary(entries.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
             for photo in photos {
                 let entry = byName[photo.name]
                 next.append(OverviewReceipt(

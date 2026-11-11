@@ -1,4 +1,5 @@
 import AVFoundation
+import ImageIO
 import CraveyCore
 import PDFKit
 import QuickLook
@@ -15,6 +16,8 @@ struct CameraPicker: UIViewControllerRepresentable {
     let mode: Mode
     var onImage: (UIImage) -> Void
     var onVideo: (URL) -> Void
+    /// Called when the camera is closed without taking anything.
+    var onCancel: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -37,6 +40,7 @@ struct CameraPicker: UIViewControllerRepresentable {
         init(_ parent: CameraPicker) { self.parent = parent }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
             parent.dismiss()
         }
 
@@ -133,6 +137,17 @@ enum ThumbnailLoader {
     static func image(for url: URL, kind: MediaKind) async -> UIImage? {
         switch kind {
         case .photo, .receipt:
+            // A small copy for the list. Loading every full-size photo to draw a thumbnail
+            // used a lot of memory in a job with many photos.
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 360,
+            ]
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: small)
+            }
             return UIImage(contentsOfFile: url.path)
         case .video:
             let asset = AVURLAsset(url: url)

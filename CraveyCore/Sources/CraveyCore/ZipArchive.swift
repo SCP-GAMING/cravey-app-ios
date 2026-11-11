@@ -13,6 +13,9 @@ public enum ZipArchive {
             try fileManager.removeItem(at: dest)
         }
         let rootName = folder.lastPathComponent
+        // The phone can hand back the same folder as /var/... or /private/var/..., so both
+        // sides are resolved before one is cut off the front of the other.
+        let folderPath = folder.resolvingSymlinksInPath().path
         var entries: [(name: String, data: Data, isDirectory: Bool, modified: Date)] = []
         if let enumerator = fileManager.enumerator(
             at: folder,
@@ -23,13 +26,15 @@ public enum ZipArchive {
                 let base = url.lastPathComponent
                 if base == ".DS_Store" || base.hasPrefix("._") { continue }
                 if base.hasSuffix(".tmp") { continue }
-                let relativeCheck = url.path.replacingOccurrences(of: folder.path, with: "")
+                let filePath = url.resolvingSymlinksInPath().path
+                guard filePath.hasPrefix(folderPath + "/") else { continue }
+                let relativeCheck = String(filePath.dropFirst(folderPath.count))
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 if relativeCheck == JobImportRules.archiveDir || relativeCheck.hasPrefix(JobImportRules.archiveDir + "/") {
                     continue
                 }
                 let values = try url.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
-                let relative = url.path.replacingOccurrences(of: folder.path, with: "")
+                let relative = String(filePath.dropFirst(folderPath.count))
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 if relative.isEmpty { continue }
                 let name = rootName + "/" + relative + ((values.isDirectory ?? false) ? "/" : "")

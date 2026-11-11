@@ -792,8 +792,13 @@ public func formatDollars(_ cents: Int) -> String {
     let dollars = absValue / 100
     let frac = absValue % 100
     let formatter = NumberFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
+    // The plain "POSIX" locale leaves the commas out, so $1,234.56 printed as $1234.56.
+    formatter.locale = Locale(identifier: "en_US")
     formatter.numberStyle = .decimal
+    formatter.usesGroupingSeparator = true
+    formatter.groupingSeparator = ","
+    formatter.groupingSize = 3
+    formatter.maximumFractionDigits = 0
     let grouped = formatter.string(from: NSNumber(value: dollars)) ?? "\(dollars)"
     let body = "$\(grouped).\(String(format: "%02d", frac))"
     return negative ? "-" + body : body
@@ -852,7 +857,8 @@ public struct JobReceiptSummary: Equatable, Sendable {
 }
 
 public func jobReceiptSummary(photoNames: [String], entries: [ReceiptEntry]) -> JobReceiptSummary {
-    let byName = Dictionary(uniqueKeysWithValues: entries.map { ($0.fileName, $0) })
+    // Two rows for one photo must never crash the screen. The first one is used.
+    let byName = Dictionary(entries.map { ($0.fileName, $0) }, uniquingKeysWith: { first, _ in first })
     var total = 0
     var missing = 0
     var any = false
@@ -1035,7 +1041,7 @@ public func pdfBreakFor(currentY: Double, blockHeight: Double, pageBottom: Doubl
 
 public let storageLine = "New jobs are saved in On My iPhone > The Cravey App > FieldJobKit, where the Files app can open them."
 public let companyFooter = "Cravey Contractors LLC- Revised on 10/17/2026"
-public let appVersionLabel = "1.14.0"
+public let appVersionLabel = "1.17.0"
 public let galleryNote = "Photos and videos are compressed as they are saved. A photo or video taken with the camera gets a small work order number in the bottom right. Videos in this job are named with _compressed. The originals on your phone stay as they are. Check files to share or delete them. Delete removes the copy in this job. The original on your phone stays. Hold a file name to select it."
 
 // MARK: - Navigation address

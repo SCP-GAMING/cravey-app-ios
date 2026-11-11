@@ -2,13 +2,34 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.18.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.19.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.19.0 (build 48)  -  November 11, 2026
+======================================================================
+
+Matches the Android app 1.19.0. Compiled and tested on a GitHub Mac. Not yet tried on a real
+iPhone.
+
+New
+- Scan reads Franklin and Clayton work orders as well as Cavco. Both Scan work order and Scan
+  customer info use it.
+- Franklin "Authorization" page. The job number comes from the VIN Number, not "Work Order #"
+  (ALFHJ-405-18448-ABC is job 18448). The customer is Retail Customer, turned around from
+  "LAST, First", with Physical Address, Physical City, and the Cell Phone. Home Phone is used
+  only when there is no cell. The retailer's boxes are never taken.
+- Clayton work order. The job number is the last five digits of the Serial Number
+  (SOU020813ALAB is job 20813), not the "WO-" number at the top. The customer is the Service
+  Contact, with Current Address split into street and town. The phone is the Service Contact
+  Number, then the (C) number, then the (H) number. The Home Center's boxes are never taken.
+- A page photographed on its side is still read.
 
 
 ======================================================================

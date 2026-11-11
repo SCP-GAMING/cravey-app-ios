@@ -151,10 +151,44 @@ public enum CustomerScan {
     private static let nameRow = Pattern(#"^[A-Za-z][A-Za-z .,'&\-]*$"#)
 
     public static func parse(_ lines: [OcrLine]) -> ScannedCustomer {
+        let upright = parseUpright(lines)
+        guard looksSideways(lines) else { return upright }
+        // A page photographed on its side. Read it both ways round and keep the fuller answer.
+        var best = upright
+        for readsUpward in [true, false] {
+            let found = parseUpright(turned(lines, readsUpward: readsUpward))
+            if score(found) > score(best) { best = found }
+        }
+        return best
+    }
+
+    private static func parseUpright(_ lines: [OcrLine]) -> ScannedCustomer {
         let everything = rows(lines)
+        // Franklin and Clayton pages have their own labels. Cavco and loose pages follow.
+        if let other = OtherWorkOrders.parse(everything) { return other }
         var customer = parseRows(ownerColumn(lines).map(rows) ?? everything)
         customer.workOrder = serialWorkOrder(everything)
         return customer
+    }
+
+    private static func score(_ found: ScannedCustomer) -> Int {
+        [found.name, found.address, found.cityState, found.phone, found.workOrder].filter { !$0.isEmpty }.count
+    }
+
+    /// True when most lines of text are taller than they are wide, which means the page is on its side.
+    private static func looksSideways(_ lines: [OcrLine]) -> Bool {
+        let worded = lines.filter { $0.text.trimmingCharacters(in: .whitespaces).count >= 4 }
+        if worded.count < 3 { return false }
+        return worded.filter { $0.height > ($0.right - $0.left) }.count * 2 > worded.count
+    }
+
+    /// The same lines as if the photo had been turned upright. `readsUpward` is text running bottom to top.
+    private static func turned(_ lines: [OcrLine], readsUpward: Bool) -> [OcrLine] {
+        lines.map { line in
+            readsUpward
+                ? OcrLine(text: line.text, left: -line.bottom, top: line.left, right: -line.top, bottom: line.right)
+                : OcrLine(text: line.text, left: line.top, top: -line.right, right: line.bottom, bottom: -line.left)
+        }
     }
 
     /// On a photo of the whole page, Owner Information is the right-hand column, beside Plant,

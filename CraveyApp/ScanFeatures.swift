@@ -77,8 +77,8 @@ struct ScanButton: View {
 
     private var guide: String {
         forNewJob
-            ? "Take a photo of the top of the printed work order, with the Serial # and the Owner Information section both in the picture, or choose one you already took."
-            : "Take a photo of the Owner Information section of the printed work order, or choose one you already took."
+            ? "Take a photo of the top of the printed work order, with the serial or VIN number and the customer's name and address both in the picture, or choose one you already took. Works with Cavco, Franklin, and Clayton work orders."
+            : "Take a photo of the customer section of the printed work order (Cavco, Franklin, or Clayton), or choose one you already took."
     }
 
     var body: some View {
@@ -129,9 +129,9 @@ struct ScanButton: View {
                 if lines.isEmpty {
                     model.notice = "No text was read from that photo. Try again with the page flat and well lit."
                 } else if forNewJob && scanned.workOrder.isEmpty {
-                    model.notice = "Couldn't find the Serial # in that photo. Get the top of the page in the photo, or type the number."
+                    model.notice = "Couldn't find the serial or VIN number in that photo. Get the top of the page in the photo, or type the number."
                 } else if !forNewJob && !scanned.hasCustomer {
-                    model.notice = "Couldn't find the customer info in that photo. Get the Owner Information section in the photo."
+                    model.notice = "Couldn't find the customer info in that photo. Get the customer section of the work order in the photo."
                 } else {
                     result = ScanResult(scanned: scanned)
                 }
@@ -166,7 +166,7 @@ private struct ScanReviewSheet: View {
             return "The customer info wasn't in the photo. You can scan or type it on the job page."
         }
         if forNewJob {
-            return "The number comes from the end of the Serial #. If that job is already on this phone, it opens and only its empty boxes are filled."
+            return "The number comes from the serial or VIN number on the page. If that job is already on this phone, it opens and only its empty boxes are filled."
         }
         return replaces
             ? "This replaces what is already in those boxes. You can still edit them after."

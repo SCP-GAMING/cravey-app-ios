@@ -2,13 +2,26 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.19.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.19.1 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.19.1 (build 49)  -  November 11, 2026
+======================================================================
+
+Matches the Android app 1.19.1. Compiled and tested on a GitHub Mac. Not yet tried on a real
+iPhone.
+
+Fixed
+- Clayton work orders: the job number is now cross-checked against the second copy of the
+  serial printed after "Asset:" at the top of the page. A scan on an Android phone had read the
+  Serial Number box one character off and shown 02081 for job 20813.
 
 
 ======================================================================

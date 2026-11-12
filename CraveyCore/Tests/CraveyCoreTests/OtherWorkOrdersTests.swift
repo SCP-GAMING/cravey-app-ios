@@ -181,6 +181,39 @@ final class OtherWorkOrdersTests: XCTestCase {
         XCTAssertEqual(OtherWorkOrders.parse(noLabel)?.cityState, "Alamo, GA")
     }
 
+    private func claytonWithSerial(_ box: String, asset: String = "SOU020813ALAB") -> [String] {
+        claytonRows.map { row -> String in
+            if row.hasPrefix("WO-") { return "WO-02612470 / Asset:\(asset)" }
+            if row.hasPrefix("Serial Number:") { return "Serial Number: \(box) Home Center Phone Number: (229) 555-0199 SLA Start Date:" }
+            return row
+        }
+    }
+
+    func testAMisreadSerialBoxIsCorrectedFromTheAssetCopy() {
+        for box in ["SOU02081BALAB", "SOU02081 3ALAB", "SOU02081", "SOUO20813ALAB"] {
+            XCTAssertEqual(OtherWorkOrders.parse(claytonWithSerial(box))?.workOrder, "20813", box)
+        }
+    }
+
+    func testASplitOrMisreadAssetCopyDoesNotSpoilAGoodSerialBox() {
+        XCTAssertEqual(OtherWorkOrders.parse(claytonWithSerial("SOU020813ALAB", asset: "SOU02081 3ALAB"))?.workOrder, "20813")
+        XCTAssertEqual(OtherWorkOrders.parse(claytonWithSerial("SOU020813ALAB", asset: "S0U02O8I3ALAB"))?.workOrder, "20813")
+    }
+
+    func testASplitSerialIsJoinedWhenItIsTheOnlyCopy() {
+        let rows = claytonWithSerial("SOU02081 3ALAB").filter { !$0.hasPrefix("WO-") }
+        XCTAssertEqual(OtherWorkOrders.parse(rows)?.workOrder, "20813")
+    }
+
+    func testWhenNoCopyHasTheFullShapeTheLongerRunOfDigitsWins() {
+        XCTAssertEqual(OtherWorkOrders.parse(claytonWithSerial("SOU02081BALAB", asset: "5OU020813ALA8"))?.workOrder, "20813")
+    }
+
+    func testTheModelNumberIsNeverTakenForTheSerial() {
+        let rows = claytonRows.filter { !$0.hasPrefix("WO-") && !$0.hasPrefix("Serial Number:") }
+        XCTAssertEqual(OtherWorkOrders.parse(rows)?.workOrder, "")
+    }
+
     private func line(_ text: String, _ left: Int, _ top: Int) -> OcrLine {
         OcrLine(text: text, left: left, top: top, right: left + text.count * 6, bottom: top + 12)
     }

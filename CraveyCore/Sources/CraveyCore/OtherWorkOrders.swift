@@ -153,7 +153,6 @@ public enum OtherWorkOrders {
             printed = first(rows.filter { !homeCenter.contains($0) }, streetAndTown)
         }
         let (street, town) = splitStreetAndTown(printed)
-        let fromBox = first(rows, serialNumber)
         let contact = first(rows, serviceContact)
         var number = phoneAfter(rows, serviceNumber)
         if number.isEmpty { number = phoneAfter(rows, cellNumber) }
@@ -163,8 +162,45 @@ public enum OtherWorkOrders {
             address: street,
             cityState: CustomerScan.formatCityState(town),
             phone: phone(number),
-            workOrder: lastFiveDigits(fromBox.isEmpty ? first(rows, assetTag) : fromBox)
+            workOrder: claytonJobNumber(rows)
         )
+    }
+
+    // A Clayton serial is letters, six digits, then letters: SOU020813ALAB.
+    // The phone sometimes reads a zero in the digits as the letter O.
+    private static let claytonSerial = Pattern(#"(?<![A-Za-z0-9])[A-Za-z]{2,4}([0-9Oo]{6})[A-Za-z]{2,5}(?![A-Za-z0-9])"#)
+    private static let serialRest = Pattern(#"\bserial\s*(?:number|no\.?|#)"# + colon + #"(.*)$"#, ignoreCase: true)
+    private static let assetRest = Pattern(#"\basset"# + colon + #"(.*)$"#, ignoreCase: true)
+
+    /// The serial is printed twice: in the Serial Number box and after "Asset:" at the top of the
+    /// page. A copy that has the full shape is trusted first, wherever it is, so one misread or
+    /// split character in the box does not give a short number. Only when no copy has the full
+    /// shape is the longest run of digits used.
+    public static func claytonJobNumber(_ rows: [String]) -> String {
+        let copies = [first(rows, serialRest), first(rows, assetRest)].filter { !$0.isEmpty }
+        // Each copy as read, and with its first gap closed in case the serial was split in two.
+        var tries: [String] = []
+        for copy in copies {
+            tries.append(copy)
+            if let gap = copy.rangeOfCharacter(from: .whitespaces) {
+                let rest = copy[gap.upperBound...].drop(while: { $0 == " " || $0 == "\t" })
+                tries.append(String(copy[..<gap.lowerBound]) + rest)
+            }
+        }
+        tries += rows
+        for text in tries {
+            guard let groups = claytonSerial.find(text), groups.count > 1 else { continue }
+            let digits = groups[1].replacingOccurrences(of: "O", with: "0").replacingOccurrences(of: "o", with: "0")
+            return String(digits.suffix(5))
+        }
+        let runs = [first(rows, serialNumber), first(rows, assetTag)].map(longestDigitRun)
+        return lastFiveDigits(runs.max(by: { $0.count < $1.count }) ?? "")
+    }
+
+    private static func longestDigitRun(_ text: String) -> String {
+        let all = digitRuns.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        let found = all.compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+        return found.max(by: { $0.count < $1.count }) ?? ""
     }
 
     /// "129 Wheat Road; Alamo, GA 30411" is the street, then the town.

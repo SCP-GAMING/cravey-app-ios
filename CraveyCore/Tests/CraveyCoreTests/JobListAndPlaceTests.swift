@@ -140,3 +140,18 @@ final class JobListAndPlaceTests: XCTestCase {
         XCTAssertNil(wazeURL(lat: nil, lng: nil, address: ""))
     }
 }
+
+final class FooterDateTests: XCTestCase {
+    func testTheFooterCarriesTheBuildDay() {
+        XCTAssertEqual(companyFooter(revised: "11/12/2026"), "Cravey Contractors LLC- Revised on 11/12/2026")
+    }
+
+    func testTheBuildDayIsShownInGeorgiaTime() {
+        // 02:30 UTC on the 13th is still the evening of the 12th in Georgia.
+        var parts = DateComponents()
+        parts.timeZone = TimeZone(identifier: "UTC")
+        parts.year = 2026; parts.month = 11; parts.day = 13; parts.hour = 2; parts.minute = 30
+        let built = Calendar(identifier: .gregorian).date(from: parts)!
+        XCTAssertEqual(revisedDateText(built), "11/12/2026")
+    }
+}

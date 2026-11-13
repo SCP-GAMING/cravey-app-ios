@@ -1,8 +1,10 @@
 import CoreLocation
 import CraveyCore
+import PDFKit
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import Vision
 
 // MARK: - Reading text from a photo
@@ -50,6 +52,35 @@ enum TextReader {
     }
 }
 
+// MARK: - Reading a PDF
+
+/// Turns the first pages of a work order PDF into pictures, so they can be read like a photo.
+/// The PDF is only read. It is not copied into the job.
+enum PdfPages {
+    static let longEdge: CGFloat = 2400
+
+    /// Up to `limit` pages, each on white. Nil when the file can't be opened, for example
+    /// because it needs a password.
+    static func pictures(of url: URL, limit: Int = 2) -> [UIImage]? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else { return nil }
+        var pages: [UIImage] = []
+        for index in 0..<min(limit, document.pageCount) {
+            guard let page = document.page(at: index) else { continue }
+            let box = page.bounds(for: .mediaBox)
+            // A page stored turned on its side reports its unturned size.
+            let turned = page.rotation % 180 != 0
+            let width = turned ? box.height : box.width
+            let height = turned ? box.width : box.height
+            guard width > 0, height > 0 else { continue }
+            let scale = longEdge / max(width, height)
+            pages.append(page.thumbnail(of: CGSize(width: width * scale, height: height * scale), for: .mediaBox))
+        }
+        return pages.isEmpty ? nil : pages
+    }
+}
+
 // MARK: - Scan button
 
 private struct ScanResult: Identifiable {
@@ -67,18 +98,19 @@ struct ScanButton: View {
     @State private var showCamera = false
     @State private var showPicker = false
     @State private var picked: PhotosPickerItem?
+    @State private var showPdfPicker = false
     @State private var reading = false
     @State private var result: ScanResult?
 
     private var title: String {
-        if reading { return "Reading photo…" }
+        if reading { return "Reading…" }
         return forNewJob ? "Scan work order" : "Scan customer info"
     }
 
     private var guide: String {
         forNewJob
-            ? "Take a photo of the top of the printed work order, with the serial or VIN number and the customer's name and address both in the picture, or choose one you already took. Works with Cavco, Franklin, and Clayton work orders."
-            : "Take a photo of the customer section of the printed work order (Cavco, Franklin, or Clayton), or choose one you already took."
+            ? "Take a photo of the top of the printed work order, with the serial or VIN number and the customer's name and address both in the picture. You can also choose a photo you already took, or a PDF of the work order. Works with Cavco, Franklin, and Clayton work orders."
+            : "Take a photo of the customer section of the printed work order (Cavco, Franklin, or Clayton). You can also choose a photo you already took, or a PDF of the work order."
     }
 
     var body: some View {
@@ -90,6 +122,7 @@ struct ScanButton: View {
                 Button("Take photo") { showCamera = true }
             }
             Button("Choose photo") { showPicker = true }
+            Button("Choose PDF") { showPdfPicker = true }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(guide)
@@ -114,30 +147,67 @@ struct ScanButton: View {
                 }
             }
         }
+        // On its own background view so it never clashes with another file picker on the page.
+        .background(
+            Color.clear.fileImporter(isPresented: $showPdfPicker, allowedContentTypes: [.pdf]) { picked in
+                guard case .success(let url) = picked else { return }
+                reading = true
+                Task {
+                    let pages = await Task.detached(priority: .userInitiated) { PdfPages.pictures(of: url) }.value
+                    if let pages {
+                        read(pages, pdf: true)
+                    } else {
+                        reading = false
+                        model.alertMessage = "Couldn't open that PDF. If it needs a password, take a photo of the page instead."
+                    }
+                }
+            }
+        )
         .sheet(item: $result) { found in
             ScanReviewSheet(scanned: found.scanned, forNewJob: forNewJob) { result = nil }
         }
     }
 
     private func read(_ image: UIImage) {
+        read([image], pdf: false)
+    }
+
+    /// Reads each picture in turn and stops at the first one with anything on it. A photo is one
+    /// picture. A PDF is its first page, then its second only when the first gave nothing.
+    private func read(_ images: [UIImage], pdf: Bool) {
         reading = true
         Task {
             do {
-                let lines = try await TextReader.lines(in: image)
-                let scanned = CustomerScan.parse(lines)
+                var scanned = ScannedCustomer()
+                var sawText = false
+                for image in images {
+                    let lines = try await TextReader.lines(in: image)
+                    if !lines.isEmpty { sawText = true }
+                    scanned = CustomerScan.parse(lines)
+                    if !scanned.isEmpty { break }
+                }
                 reading = false
-                if lines.isEmpty {
-                    model.notice = "No text was read from that photo. Try again with the page flat and well lit."
+                let source = pdf ? "PDF" : "photo"
+                if !sawText {
+                    model.notice = pdf
+                        ? "No text was read from that PDF. Take a photo of the page instead."
+                        : "No text was read from that photo. Try again with the page flat and well lit."
                 } else if forNewJob && scanned.workOrder.isEmpty {
-                    model.notice = "Couldn't find the serial or VIN number in that photo. Get the top of the page in the photo, or type the number."
+                    model.notice = pdf
+                        ? "Couldn't find the serial or VIN number in that PDF. Check that it is the work order, or type the number."
+                        : "Couldn't find the serial or VIN number in that \(source). Get the top of the page in the photo, or type the number."
                 } else if !forNewJob && !scanned.hasCustomer {
-                    model.notice = "Couldn't find the customer info in that photo. Get the customer section of the work order in the photo."
+                    model.notice = pdf
+                        ? "Couldn't find the customer info in that PDF. Check that it is the work order, or take a photo of the page."
+                        : "Couldn't find the customer info in that \(source). Get the customer section of the work order in the photo."
                 } else {
                     result = ScanResult(scanned: scanned)
                 }
             } catch {
                 reading = false
-                model.alertMessage = ScanError.unreadable.localizedDescription
+                model.alertMessage = pdf
+                    ? "Couldn't read that PDF. Take a photo of the page instead."
+                    : ScanError.unreadable.localizedDescription
             }
         }
     }

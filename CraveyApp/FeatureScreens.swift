@@ -13,6 +13,16 @@ enum AppLinks {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         return build.isEmpty ? version : version + " (" + build + ")"
     }
+
+    /// The day this build was made. The app's own files are stamped when it is built, so nobody
+    /// has to edit a date for a release. Falls back to today only if that stamp can't be read.
+    static let revisedText: String = {
+        let stamped = [Bundle.main.executableURL, Bundle.main.url(forResource: "Info", withExtension: "plist")]
+            .compactMap { $0 }
+            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+            .max()
+        return revisedDateText(stamped ?? Date())
+    }()
 }
 
 struct SettingsView: View {
@@ -68,9 +78,19 @@ struct SettingsView: View {
                     Label("Contact Cravey Contractors", systemImage: "envelope")
                 }
                 HStack {
+                    Text("First built")
+                    Spacer()
+                    Text(appFirstBuilt).foregroundStyle(.secondary)
+                }
+                HStack {
                     Text("Version")
                     Spacer()
                     Text(AppLinks.versionText).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("Revised")
+                    Spacer()
+                    Text(AppLinks.revisedText).foregroundStyle(.secondary)
                 }
             }
         }
@@ -453,7 +473,7 @@ final class CachedOSMOverlay: MKTileOverlay {
             return
         }
         var request = URLRequest(url: url(forTilePath: path))
-        request.setValue("com.fieldjobkit.app/1.19.1", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.20.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, error in
             if let data {
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)

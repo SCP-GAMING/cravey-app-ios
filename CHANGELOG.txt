@@ -2,13 +2,31 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.19.1 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.20.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.20.0 (build 50)  -  November 12, 2026
+======================================================================
+
+Matches the Android app 1.20.0. Compiled and tested on a GitHub Mac. Not yet tried on a real
+iPhone.
+
+New
+- Scan reads a PDF of the work order. Scan work order and Scan customer info both have a
+  "Choose PDF" choice. The first page is read the same way a photo is. The second page is
+  tried only when the first gives nothing. The PDF is only read and is not added to the job.
+- Settings, About: "First built" and "Revised" dates next to the version.
+
+Changed
+- The "Revised on" date at the bottom of every screen is now the day the build was made. It
+  moves on with every release by itself.
 
 
 ======================================================================

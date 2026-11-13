@@ -1049,8 +1049,24 @@ public func pdfBreakFor(currentY: Double, blockHeight: Double, pageBottom: Doubl
 }
 
 public let storageLine = "New jobs are saved in On My iPhone > The Cravey App > FieldJobKit, where the Files app can open them."
-public let companyFooter = "Cravey Contractors LLC- Revised on 10/17/2026"
-public let appVersionLabel = "1.19.1"
+/// The fine print at the bottom of every screen. `revised` is the day this build was made, so the
+/// date moves on with every release by itself.
+public func companyFooter(revised: String) -> String {
+    "Cravey Contractors LLC- Revised on " + revised
+}
+
+/// The earliest date on record for the app. Change it here if the real start date is known.
+public let appFirstBuilt = "10/24/2026"
+
+/// A build day the way the footer and Settings show it: 11/12/2026, in Georgia time.
+public func revisedDateText(_ built: Date) -> String {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "America/New_York")
+    format.dateFormat = "MM/dd/yyyy"
+    return format.string(from: built)
+}
+public let appVersionLabel = "1.20.0"
 public let galleryNote = "Photos and videos are compressed as they are saved. A photo or video taken with the camera gets a small work order number in the bottom right. Videos in this job are named with _compressed. The originals on your phone stay as they are. Check files to share or delete them. Delete removes the copy in this job. The original on your phone stays. Hold a file name to select it."
 
 // MARK: - Navigation address

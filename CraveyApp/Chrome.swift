@@ -207,7 +207,7 @@ struct PdfReady: Identifiable, Equatable {
 struct CompanyFooter: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Text(companyFooter)
+        Text(companyFooter(revised: AppLinks.revisedText))
             .font(InterFont.body(11, relative: .caption2))
             .foregroundStyle(Palette.muted(scheme))
             .frame(maxWidth: .infinity)

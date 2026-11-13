@@ -1055,8 +1055,8 @@ public func companyFooter(revised: String) -> String {
     "Cravey Contractors LLC- Revised on " + revised
 }
 
-/// The earliest date on record for the app. Change it here if the real start date is known.
-public let appFirstBuilt = "10/24/2026"
+/// The day the app was first built, as given by the user.
+public let appFirstBuilt = "10/17/2026"
 
 /// A build day the way the footer and Settings show it: 11/12/2026, in Georgia time.
 public func revisedDateText(_ built: Date) -> String {

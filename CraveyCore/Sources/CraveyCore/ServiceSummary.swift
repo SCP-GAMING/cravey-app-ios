@@ -305,7 +305,7 @@ public enum SummaryScan {
         Pattern(#"^the\s+cravey\s+app\b"#, ignoreCase: true),
         Pattern(#"^page\s+\d+\s+of\s+\d+$"#, ignoreCase: true),
         Pattern(#"^room\s+measured\s+design\s+cooling$"#, ignoreCase: true),
-        Pattern(#"^service\s+summary\b"#, ignoreCase: true),
+        Pattern(#"^(?:hvac|service)\s+summary\b"#, ignoreCase: true),
         Pattern(#"^work\s+order\s+summary$"#, ignoreCase: true),
         Pattern(#"^job\s+details$"#, ignoreCase: true),
         Pattern(#"^\(continued\)$"#, ignoreCase: true),

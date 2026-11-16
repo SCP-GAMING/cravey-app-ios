@@ -58,7 +58,7 @@ struct JobView: View {
                     FieldButton(title: "Rewrite PDF", prominent: false, rust: true, enabled: model.busy == nil, action: model.openRewrite)
                     FieldButton(title: "Equipment", prominent: false, enabled: model.busy == nil, action: model.openEquipment)
                     MutedText(text: equipmentProgress(model.equipment))
-                    FieldButton(title: "Service summary", prominent: false, enabled: model.busy == nil, action: model.openSummary)
+                    FieldButton(title: "HVAC Summary", prominent: false, enabled: model.busy == nil, action: model.openSummary)
                     MutedText(text: "Airflow by room. " + summaryProgress(model.draft.summary))
                 }
                 Text("PDFs").font(InterFont.body(18, weight: .semibold, relative: .headline))

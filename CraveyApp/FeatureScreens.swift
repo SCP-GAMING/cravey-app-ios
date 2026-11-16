@@ -473,7 +473,7 @@ final class CachedOSMOverlay: MKTileOverlay {
             return
         }
         var request = URLRequest(url: url(forTilePath: path))
-        request.setValue("com.fieldjobkit.app/1.22.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.22.1", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, error in
             if let data {
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -636,7 +636,7 @@ struct ServiceSummaryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Service summary").font(.title3.weight(.semibold))
+                Text("HVAC Summary").font(.title3.weight(.semibold))
                 Text("The airflow report for this job. Fill it in by typing or with Speak, or pull it in from a photo or PDF of a summary sheet. It saves as you go.")
                     .foregroundStyle(FieldColor.muted)
                 SummaryScanButton()
@@ -690,13 +690,13 @@ struct ServiceSummaryView: View {
                     GrowingField(label: "Next steps / follow-up", text: text(\.nextSteps, limit: summaryFieldLimit))
                 }
                 MutedText(text: "Signatures saved on the Signatures page print on this PDF, with lines to sign by hand.")
-                FieldButton(title: "Save service summary PDF", enabled: summary.hasText && model.busy == nil) {
+                FieldButton(title: "Save HVAC Summary PDF", enabled: summary.hasText && model.busy == nil) {
                     model.generateSummary()
                 }
             }
             .padding(20)
         }
-        .navigationTitle("Service summary")
+        .navigationTitle("HVAC Summary")
     }
 
     private var statusText: String {

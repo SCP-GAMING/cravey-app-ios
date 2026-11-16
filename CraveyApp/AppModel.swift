@@ -391,7 +391,7 @@ final class AppModel: ObservableObject {
     }
 
     func generateSummary() {
-        generate(label: "Creating the service summary PDF…") { folder, snapshot, logo in
+        generate(label: "Creating the HVAC Summary PDF…") { folder, snapshot, logo in
             try PdfDocuments.writeServiceSummary(draft: snapshot, folder: folder, logo: logo)
         }
     }
@@ -931,7 +931,7 @@ extension AppModel {
         if stem.contains("Checklist") { return "Checklist" }
         if stem.contains("Materials") { return "Materials" }
         if stem.contains("Equipment") { return "Equipment" }
-        if stem.contains("ServiceSummary") { return "Service summary" }
+        if stem.contains("HVACSummary") || stem.contains("ServiceSummary") { return "HVAC Summary" }
         if stem.contains("Signatures") { return "Signatures" }
         if stem.contains("WeeklySchedule") { return "Weekly schedule" }
         if stem.contains("WeeklyMaterials") { return "Weekly materials" }

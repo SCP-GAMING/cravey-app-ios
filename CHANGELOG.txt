@@ -2,13 +2,24 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.22.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.22.1 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.22.1 (build 53)  -  November 16, 2026
+======================================================================
+
+Matches the Android app 1.22.1. A wording change only. Not built on a Mac yet.
+
+Changed
+- The service summary is now called "HVAC Summary" on the Job page button, the page title, the
+  Save button, and the PDF. The PDF file is <job>_HVACSummary.pdf.
 
 
 ======================================================================

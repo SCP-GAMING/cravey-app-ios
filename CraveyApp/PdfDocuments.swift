@@ -43,10 +43,10 @@ enum PdfDocuments {
         let summary = draft.summary
         if !summary.hasText { throw PdfError.emptySummary }
         let rooms = summary.rooms.filter { $0.hasText }
-        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_ServiceSummary.pdf")
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_HVACSummary.pdf")
         try PdfPainter(logo: logo).render(to: dest) { session in
             session.newPage()
-            session.drawBanner(title: "Service summary", shortTitle: "Service summary", draft: draft, firstPage: true)
+            session.drawBanner(title: "HVAC Summary", shortTitle: "HVAC Summary", draft: draft, firstPage: true)
             session.drawInfoPairs([
                 ("City & state", draft.cityState),
                 ("Customer", draft.customerName),

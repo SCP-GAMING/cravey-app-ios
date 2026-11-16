@@ -581,7 +581,7 @@ extension Route {
         case .receiptsOverview, .receipts: return "Receipts"
         case .gallery: return "Gallery"
         case .equipment: return "Equipment"
-        case .summary: return "Service summary"
+        case .summary: return "HVAC Summary"
         case .imported: return "Imported"
         }
     }

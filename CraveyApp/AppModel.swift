@@ -670,6 +670,22 @@ final class AppModel: ObservableObject {
         showArchiveLink = exists && isDir.boolValue && importedMovable == 0
     }
 
+    /// Copies PDFs picked on the phone into this job's PDFs folder, so they go in the job zip too.
+    func addPdfs(_ urls: [URL]) {
+        guard let folder, busy == nil, !urls.isEmpty else { return }
+        busy = urls.count == 1 ? "Adding the PDF…" : "Adding \(urls.count) PDFs…"
+        let store = store
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                store.addPdfs(folder: folder, from: urls)
+            }.value
+            busy = nil
+            if self.folder == folder { reloadMedia() }
+            let message = AddedPdf.summary(saved: result.saved, notPdf: result.notPdf, failed: result.failed)
+            if result.notPdf > 0 || result.failed > 0 { alertMessage = message } else { notice = message }
+        }
+    }
+
     func reloadMedia() {
         guard let folder else {
             media = []

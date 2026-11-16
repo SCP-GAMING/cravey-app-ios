@@ -1,4 +1,4 @@
-NOTE, November 10, 2026: the app is now 1.20.0 (build 50) and has features this summary does not
+NOTE, November 10, 2026: the app is now 1.21.0 (build 51) and has features this summary does not
 describe yet: Scan work order, Scan customer info, the Navigate town check, text bubbles on photos,
 photo labels, the camera that stays open for photos, Finish job, and opening on the Jobs list.
 CHANGELOG.txt at the top of the repo describes each one. The rest of this file is the 1.14.0 text.

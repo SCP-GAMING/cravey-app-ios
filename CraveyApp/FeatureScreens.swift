@@ -473,7 +473,7 @@ final class CachedOSMOverlay: MKTileOverlay {
             return
         }
         var request = URLRequest(url: url(forTilePath: path))
-        request.setValue("com.fieldjobkit.app/1.20.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.21.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, error in
             if let data {
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)

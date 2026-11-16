@@ -2,13 +2,27 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.20.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.21.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.21.0 (build 51)  -  November 15, 2026
+======================================================================
+
+Matches the Android app 1.21.0. Compiled and tested on a GitHub Mac. Not yet tried on a real
+iPhone.
+
+New
+- Add PDF from phone. The PDFs section of the Job page has an "Add PDF from phone" button.
+  One or more PDFs picked in Files are copied into the job's PDFs folder as they are, so they
+  go in the job zip and can be shared, printed, renamed, moved and deleted like the others.
+  An added PDF never takes a name the app saves over. A file that is not a PDF is left out.
 
 
 ======================================================================

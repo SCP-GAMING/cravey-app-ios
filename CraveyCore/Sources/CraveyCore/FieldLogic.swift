@@ -1066,7 +1066,7 @@ public func revisedDateText(_ built: Date) -> String {
     format.dateFormat = "MM/dd/yyyy"
     return format.string(from: built)
 }
-public let appVersionLabel = "1.20.0"
+public let appVersionLabel = "1.21.0"
 public let galleryNote = "Photos and videos are compressed as they are saved. A photo or video taken with the camera gets a small work order number in the bottom right. Videos in this job are named with _compressed. The originals on your phone stay as they are. Check files to share or delete them. Delete removes the copy in this job. The original on your phone stays. Hold a file name to select it."
 
 // MARK: - Navigation address

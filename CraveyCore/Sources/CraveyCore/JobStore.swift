@@ -250,6 +250,40 @@ public struct JobStore: Sendable {
         try fileManager.removeItem(at: folder)
     }
 
+    /// Copies PDFs picked on the phone into the job's PDFs folder, unchanged. A name already in
+    /// the folder gets " (2)" and so on, so nothing is replaced.
+    public func addPdfs(folder: URL, from urls: [URL]) -> (saved: Int, notPdf: Int, failed: Int) {
+        let directory = folder.appendingPathComponent(Self.pdfs, isDirectory: true)
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var saved = 0
+        var notPdf = 0
+        var failed = 0
+        for url in urls {
+            // A file picked from another app has to be unlocked while it is read.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let handle = try? FileHandle(forReadingFrom: url) else {
+                failed += 1
+                continue
+            }
+            let head = (try? handle.read(upToCount: 1024)) ?? Data()
+            try? handle.close()
+            guard AddedPdf.looksLikePdf(head) else {
+                notPdf += 1
+                continue
+            }
+            let destination = uniqueFile(in: directory, fileName: AddedPdf.fileName(url.lastPathComponent))
+            do {
+                try fileManager.copyItem(at: url, to: destination)
+                saved += 1
+            } catch {
+                try? fileManager.removeItem(at: destination)
+                failed += 1
+            }
+        }
+        return (saved, notPdf, failed)
+    }
+
     public func uniqueFile(in directory: URL, fileName: String) -> URL {
         let safe = WorkOrderNames.safeFileName(fileName, fallback: "file")
         let first = directory.appendingPathComponent(safe)

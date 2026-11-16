@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct JobView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var showAddPdf = false
 
     var body: some View {
         ScrollView {
@@ -59,9 +60,21 @@ struct JobView: View {
                     MutedText(text: equipmentProgress(model.equipment))
                 }
                 Text("PDFs").font(InterFont.body(18, weight: .semibold, relative: .headline))
+                FieldButton(title: "Add PDF from phone", prominent: false, enabled: model.busy == nil) { showAddPdf = true }
+                    // On its own background view so it never clashes with another file picker on the page.
+                    .background(
+                        Color.clear.fileImporter(
+                            isPresented: $showAddPdf,
+                            allowedContentTypes: [.pdf],
+                            allowsMultipleSelection: true
+                        ) { picked in
+                            if case .success(let urls) = picked { model.addPdfs(urls) }
+                        }
+                    )
+                MutedText(text: "For a PDF you already have, like the original work order. It is copied into this job and goes in the job zip.")
                 let pdfs = model.media.filter { $0.kind == .pdf }
                 if pdfs.isEmpty {
-                    MutedText(text: "No PDFs yet. They show up here after you save one.")
+                    MutedText(text: "No PDFs yet. They show up here after you save or add one.")
                 }
                 ForEach(pdfs) { file in
                     JobFileRow(file: file, includeSharePrint: true)

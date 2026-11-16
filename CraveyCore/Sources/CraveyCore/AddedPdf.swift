@@ -5,7 +5,7 @@ import Foundation
 /// else. The rules match the Android app's AddedPdf.
 public enum AddedPdf {
     /// The endings the app's own PDFs use. Each of those is saved over every time it is made again.
-    private static let madeHere = ["_WorkOrder", "_Rewrite", "_Checklist", "_Materials", "_Signatures", "_Equipment"]
+    private static let madeHere = ["_WorkOrder", "_Rewrite", "_Checklist", "_Materials", "_Signatures", "_Equipment", "_ServiceSummary"]
 
     /// The name the copy gets. It always ends in .pdf. A name the app would save over later
     /// (for example "72123_WorkOrder.pdf") gets "_original" added, so the added paper is never

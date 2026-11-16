@@ -390,6 +390,38 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func generateSummary() {
+        generate(label: "Creating the service summary PDF…") { folder, snapshot, logo in
+            try PdfDocuments.writeServiceSummary(draft: snapshot, folder: folder, logo: logo)
+        }
+    }
+
+    /// Changes the service summary. It lives in job.json with the rest of the job, so it saves the same way.
+    func updateSummary(_ mutate: (inout ServiceSummary) -> Void) {
+        updateDraft { mutate(&$0.summary) }
+    }
+
+    func addSummaryRoom(_ room: SummaryRoom = SummaryRoom()) {
+        guard draft.summary.rooms.count < summaryRoomLimit else {
+            notice = "That is the most rooms one summary can hold."
+            return
+        }
+        var added = room
+        added.id = UUID().uuidString
+        updateSummary { $0.rooms.append(added) }
+    }
+
+    /// Puts a scanned sheet into the form. Boxes already filled in are left alone.
+    func applyScannedSummary(_ found: ScannedSummary) {
+        let merged = SummaryScan.merge(draft.summary, scanned: found.summary.cleaned()) { UUID().uuidString }
+        let takeCustomer = draft.customerName.trimmingCharacters(in: .whitespaces).isEmpty && !found.customer.isEmpty
+        updateDraft {
+            $0.summary = merged.summary.cleaned()
+            if takeCustomer { $0.customerName = found.customer }
+        }
+        notice = SummaryScan.filledMessage(boxes: merged.boxes + (takeCustomer ? 1 : 0), rooms: merged.rooms)
+    }
+
     func generateEquipment() {
         generate(label: "Creating the equipment PDF…") { folder, snapshot, logo in
             let items = self.store.readEquipment(folder: folder)
@@ -831,6 +863,7 @@ enum Route: Hashable {
     case receipts
     case gallery
     case equipment
+    case summary
     case imported
 }
 
@@ -853,6 +886,7 @@ extension AppModel {
     func openReceipts() { path.append(Route.receipts) }
     func openGallery() { path.append(Route.gallery) }
     func openEquipment() { path.append(Route.equipment) }
+    func openSummary() { path.append(Route.summary) }
     func openImported() { path.append(Route.imported) }
 
     func movableArchiveCount(_ folder: URL) -> Int {
@@ -897,6 +931,7 @@ extension AppModel {
         if stem.contains("Checklist") { return "Checklist" }
         if stem.contains("Materials") { return "Materials" }
         if stem.contains("Equipment") { return "Equipment" }
+        if stem.contains("ServiceSummary") { return "Service summary" }
         if stem.contains("Signatures") { return "Signatures" }
         if stem.contains("WeeklySchedule") { return "Weekly schedule" }
         if stem.contains("WeeklyMaterials") { return "Weekly materials" }

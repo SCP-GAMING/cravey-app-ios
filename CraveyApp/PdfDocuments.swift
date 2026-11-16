@@ -36,6 +36,69 @@ enum PdfDocuments {
         return dest
     }
 
+    /// The service summary: what was reported, what was done, the airflow measured in each room
+    /// against its design numbers, materials, findings, and sign-off. The customer block comes
+    /// from the job, with the phone number added. Matches the Android app's ServiceSummaryPdf.
+    static func writeServiceSummary(draft: JobDraft, folder: URL, logo: UIImage?) throws -> URL {
+        let summary = draft.summary
+        if !summary.hasText { throw PdfError.emptySummary }
+        let rooms = summary.rooms.filter { $0.hasText }
+        let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_ServiceSummary.pdf")
+        try PdfPainter(logo: logo).render(to: dest) { session in
+            session.newPage()
+            session.drawBanner(title: "Service summary", shortTitle: "Service summary", draft: draft, firstPage: true)
+            session.drawInfoPairs([
+                ("City & state", draft.cityState),
+                ("Customer", draft.customerName),
+                ("Address", draft.customerAddress),
+                ("Phone", draft.customerPhone),
+                ("Technician 1", draft.technician1),
+                ("Technician 2", draft.technician2),
+            ])
+            session.drawKicker("JOB DETAILS")
+            let dateTime = summary.dateTime.trimmingCharacters(in: .whitespacesAndNewlines)
+            session.drawInfoPairs([
+                ("Property / model", summary.propertyModel),
+                ("Date / time", dateTime.isEmpty ? draft.reportDate : dateTime),
+                ("Status", draft.status.map(JobStatuses.label) ?? ""),
+            ])
+            session.drawKicker("ISSUE REPORTED")
+            session.drawParagraph(summary.issue, blankLines: 2)
+            session.drawKicker("WORK PERFORMED")
+            session.drawParagraph(summary.workPerformed, blankLines: 2)
+            var targets: [String] = []
+            if !summary.designTotal.trimmingCharacters(in: .whitespaces).isEmpty {
+                targets.append("Design total: \(SummaryTotals.measuredCell(summary.designTotal)).")
+            }
+            if !summary.coolingTarget.trimmingCharacters(in: .whitespaces).isEmpty {
+                targets.append("Cooling target: \(SummaryTotals.measuredCell(summary.coolingTarget)).")
+            }
+            session.drawParagraph(targets.joined(separator: " "))
+            if !rooms.isEmpty {
+                session.drawKicker("AIRFLOW BY ROOM")
+                session.drawRoomTable(rooms)
+                session.y += 10
+                let total = SummaryTotals.measuredTotal(rooms)
+                if !total.isEmpty {
+                    session.drawParagraph("Total measured supply airflow across the rooms listed: \(total).")
+                }
+            }
+            let note = summary.totalNote.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !note.isEmpty { session.drawParagraph("Note: \(note)") }
+            session.drawKicker("MATERIALS & EQUIPMENT USED")
+            session.drawParagraph(summary.materials, blankLines: 2)
+            session.drawKicker("FINDINGS & RECOMMENDATIONS")
+            session.drawSubLabel("CONDITION FOUND")
+            session.drawParagraph(summary.conditionFound, blankLines: 2)
+            session.drawSubLabel("NEXT STEPS / FOLLOW-UP")
+            session.drawParagraph(summary.nextSteps, blankLines: 2)
+            session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
+            session.drawSignature(note: nil, signatureLabel: "Technician signature", date: draft.reportDate)
+            session.drawSignature(note: nil, signatureLabel: "Client signature", date: "")
+        }
+        return dest
+    }
+
     static func writeRewrite(draft: JobDraft, folder: URL, logo: UIImage?) throws -> URL {
         let dest = folder.appendingPathComponent("PDFs/\(draft.folderName)_Rewrite.pdf")
         try PdfPainter(logo: logo).render(to: dest) { session in
@@ -111,10 +174,12 @@ enum PdfDocuments {
 private enum PdfError: LocalizedError {
     case tooLong
     case emptyEquipment
+    case emptySummary
     var errorDescription: String? {
         switch self {
         case .tooLong: return "This PDF would be more than 40 pages. Shorten the notes and try again."
         case .emptyEquipment: return equipmentEmptyMessage
+        case .emptySummary: return summaryEmptyMessage
         }
     }
 }
@@ -274,13 +339,17 @@ private final class PdfPainter {
     }
 
     func drawInfoGrid(_ draft: JobDraft) {
-        let rows = [
+        drawInfoPairs([
             ("City & state", draft.cityState),
             ("Customer", draft.customerName),
             ("Address", draft.customerAddress),
             ("Technician 1", draft.technician1),
             ("Technician 2", draft.technician2),
-        ]
+        ])
+    }
+
+    /// A boxed list of "label, value" rows. A blank value prints as a line to write on.
+    func drawInfoPairs(_ rows: [(String, String)]) {
         let labelWidth: CGFloat = 118
         let valueWidth = contentWidth() - labelWidth - 16
         let heights: [CGFloat] = rows.map { _, value in
@@ -324,6 +393,58 @@ private final class PdfPainter {
         ensure(22)
         draw(text, x: margin, baseline: y + 11, font: kickerFont, color: rust, kern: 0.8)
         y += 18
+    }
+
+    /// Plain wrapped text under a heading. It carries on to the next page when it runs out of
+    /// room. With nothing typed, `blankLines` lines are left to write on, like a paper form.
+    func drawParagraph(_ text: String, blankLines: Int = 0) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var lines: [String] = []
+        for block in trimmed.components(separatedBy: "\n") where !block.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines += TextLayout.wrap(block, maxWidth: contentWidth()) { measure($0, font: valueFont) }
+        }
+        let total = trimmed.isEmpty ? blankLines : lines.count
+        if total == 0 { return }
+        for index in 0..<total {
+            if y + valueLine > bottom { newPage() }
+            let baseline = y + valueFont.pointSize
+            if index < lines.count {
+                draw(lines[index], x: margin, baseline: baseline, font: valueFont, color: ink)
+            } else {
+                rule(from: CGPoint(x: margin, y: baseline + 2), to: CGPoint(x: pageWidth - margin, y: baseline + 2))
+            }
+            y += valueLine
+        }
+        y += 8
+    }
+
+    func drawSubLabel(_ text: String) {
+        ensure(16 + valueLine)
+        draw(text, x: margin, baseline: y + 10, font: labelFont, color: muted)
+        y += 16
+    }
+
+    func drawRoomTable(_ rooms: [SummaryRoom]) {
+        let left = margin
+        let width = contentWidth()
+        let columns = [width * 0.46, width * 0.22, width * 0.16, width * 0.16]
+        let labels = ["ROOM", "MEASURED", "DESIGN", "COOLING"]
+        drawTableHeader(left: left, columns: columns, labels: labels)
+        for (index, room) in rooms.enumerated() {
+            let texts = [
+                room.room,
+                SummaryTotals.measuredCell(room.measured),
+                room.design.trimmingCharacters(in: .whitespaces),
+                room.cooling.trimmingCharacters(in: .whitespaces),
+            ]
+            let wrapped = zip(texts, columns).map { text, column in
+                text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? []
+                    : TextLayout.wrap(text, maxWidth: column - 12) { measure($0, font: bodyFont) }
+            }
+            let total = max(1, wrapped.map(\.count).max() ?? 1)
+            drawRow(left: left, columns: columns, wrapped: wrapped, totalLines: total, shaded: index % 2 == 1, labels: labels, ruleBlanks: false)
+        }
     }
 
     func drawEquipmentTable(_ rows: [EquipmentItem]) {
@@ -494,12 +615,24 @@ private final class PdfPainter {
         y = top + height
     }
 
-    private func drawRow(left: CGFloat, columns: [CGFloat], wrapped: [[String]], totalLines: Int, shaded: Bool) {
+    private func drawRow(
+        left: CGFloat,
+        columns: [CGFloat],
+        wrapped: [[String]],
+        totalLines: Int,
+        shaded: Bool,
+        labels: [String]? = nil,
+        ruleBlanks: Bool = true
+    ) {
         var drawn = 0
         while drawn < totalLines {
             if y + 8 + bodyLine > bottom {
                 newPage()
-                drawTableHeader(left: left, columns: columns)
+                if let labels {
+                    drawTableHeader(left: left, columns: columns, labels: labels)
+                } else {
+                    drawTableHeader(left: left, columns: columns)
+                }
             }
             let room = max(1, Int((bottom - y - 8) / bodyLine))
             let take = min(room, totalLines - drawn)
@@ -515,7 +648,9 @@ private final class PdfPainter {
                 for lineIndex in drawn..<(drawn + take) {
                     let line = lineIndex < lines.count ? lines[lineIndex] : ""
                     if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                        rule(from: CGPoint(x: x + 6, y: baseline + 2), to: CGPoint(x: x + columns[index] - 6, y: baseline + 2))
+                        if ruleBlanks {
+                            rule(from: CGPoint(x: x + 6, y: baseline + 2), to: CGPoint(x: x + columns[index] - 6, y: baseline + 2))
+                        }
                     } else {
                         draw(line, x: x + 6, baseline: baseline, font: bodyFont, color: ink)
                     }

@@ -2,13 +2,37 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.21.0 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.22.0 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
 Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
 October 27, 2026; Apple asked for more information, which was sent October 31.
+
+
+======================================================================
+1.22.0 (build 52)  -  November 15, 2026
+======================================================================
+
+Matches the Android app 1.22.0. Not yet tried on a real iPhone.
+
+New
+- Service summary (airflow report). A new form and PDF, opened from "Service summary" on the Job
+  page. The PDF has the customer block with the phone number added, Job details (Property /
+  model, Date / time, Status), Issue reported, Work performed with Design total and Cooling
+  target, an Airflow by room table (Room, Measured, Design, Cooling), the total measured,
+  Materials and equipment used, Findings (Condition found, Next steps), and sign-off lines for
+  the technician and the client. It is saved as <job>_ServiceSummary.pdf.
+- Rooms start at none. "Add room", then "Add another room". Measured can be a range such as
+  256 – 270, and the total adds itself up.
+- Speak. Every written box has Speak. "Speak this room" takes a whole room in one go: "bedroom
+  two, measured 111, design 108, cooling 116".
+- Fill from a photo or PDF. The form can be filled from a photo or PDF of a summary sheet. Only
+  blank boxes are filled and rooms already listed are not added twice. A room line too smudged
+  to read is left out.
+- The form is stored in job.json as "summary", the same as on Android, so it travels in the job
+  zip between phones.
 
 
 ======================================================================

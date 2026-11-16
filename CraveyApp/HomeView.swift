@@ -282,6 +282,7 @@ struct RootView: View {
         case .receipts: ReceiptsView()
         case .gallery: GalleryView()
         case .equipment: EquipmentView()
+        case .summary: ServiceSummaryView()
         case .imported: ImportedArchiveView()
         }
     }
@@ -558,7 +559,7 @@ extension Route {
     func eyebrow(_ model: AppModel) -> String {
         switch self {
         case .job: return "Job"
-        case .gallery, .equipment, .workOrder: return model.draft.workOrder
+        case .gallery, .equipment, .summary, .workOrder: return model.draft.workOrder
         default: return "The Cravey App"
         }
     }
@@ -580,6 +581,7 @@ extension Route {
         case .receiptsOverview, .receipts: return "Receipts"
         case .gallery: return "Gallery"
         case .equipment: return "Equipment"
+        case .summary: return "Service summary"
         case .imported: return "Imported"
         }
     }

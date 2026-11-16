@@ -401,3 +401,96 @@ struct AddressDoubtSheet: View {
         }
     }
 }
+
+// MARK: - Fill the service summary from a sheet
+
+/// Fills the service summary from a photo or a PDF of a summary sheet. The text is read on the
+/// phone. What is found never replaces a box that is already filled in.
+struct SummaryScanButton: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var choosing = false
+    @State private var showCamera = false
+    @State private var showPicker = false
+    @State private var picked: PhotosPickerItem?
+    @State private var showPdfPicker = false
+    @State private var reading = false
+
+    var body: some View {
+        FieldButton(title: reading ? "Reading…" : "Fill from a photo or PDF", prominent: false, enabled: model.busy == nil && !reading) {
+            choosing = true
+        }
+        .confirmationDialog("Fill from a photo or PDF", isPresented: $choosing, titleVisibility: .visible) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Take photo") { showCamera = true }
+            }
+            Button("Choose photo") { showPicker = true }
+            Button("Choose PDF") { showPdfPicker = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Use a photo or PDF of a work order summary sheet. The app reads the rooms with their measured, design, and cooling numbers, and the written sections. Boxes you already filled in are kept. Smudged or handwritten parts may be missed, so check the form afterwards.")
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker(mode: .photo) { image in
+                read([image], pdf: false)
+            } onVideo: { _ in }
+            .ignoresSafeArea()
+        }
+        .photosPicker(isPresented: $showPicker, selection: $picked, matching: .images)
+        .onChange(of: picked) { item in
+            guard let item else { return }
+            picked = nil
+            reading = true
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    read([image], pdf: false)
+                } else {
+                    reading = false
+                    model.alertMessage = "That photo could not be read."
+                }
+            }
+        }
+        // On its own background view so it never clashes with another file picker on the page.
+        .background(
+            Color.clear.fileImporter(isPresented: $showPdfPicker, allowedContentTypes: [.pdf]) { picked in
+                guard case .success(let url) = picked else { return }
+                reading = true
+                Task {
+                    let pages = await Task.detached(priority: .userInitiated) { PdfPages.pictures(of: url, limit: 4) }.value
+                    if let pages {
+                        read(pages, pdf: true)
+                    } else {
+                        reading = false
+                        model.alertMessage = "Couldn't open that PDF. If it needs a password, take a photo of the page instead."
+                    }
+                }
+            }
+        )
+    }
+
+    /// Reads every picture top to bottom and treats the lot as one sheet.
+    private func read(_ images: [UIImage], pdf: Bool) {
+        reading = true
+        Task {
+            do {
+                var rows: [String] = []
+                for image in images {
+                    rows += CustomerScan.rows(try await TextReader.lines(in: image))
+                }
+                reading = false
+                let found = SummaryScan.parse(rows)
+                if rows.isEmpty {
+                    model.notice = "No text was read from that. Try a flat, well-lit photo."
+                } else if found.isEmpty {
+                    model.notice = "That doesn't look like a summary sheet. Nothing was filled in."
+                } else {
+                    model.applyScannedSummary(found)
+                }
+            } catch {
+                reading = false
+                model.alertMessage = pdf
+                    ? "Couldn't read that PDF. Take a photo of the page instead."
+                    : ScanError.unreadable.localizedDescription
+            }
+        }
+    }
+}

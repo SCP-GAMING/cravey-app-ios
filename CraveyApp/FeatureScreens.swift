@@ -473,7 +473,7 @@ final class CachedOSMOverlay: MKTileOverlay {
             return
         }
         var request = URLRequest(url: url(forTilePath: path))
-        request.setValue("com.fieldjobkit.app/1.21.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.fieldjobkit.app/1.22.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { data, _, error in
             if let data {
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -624,3 +624,229 @@ struct EquipmentView: View {
     }
 }
 
+/// The service summary form: what was reported, what was done, and the airflow measured in each
+/// room. City, customer, address, phone, technicians, and status come from the job page. Rooms
+/// start at none and are added one at a time, by typing or by speaking, because every home is
+/// laid out differently. Matches the Android app's ServiceSummaryScreen.
+struct ServiceSummaryView: View {
+    @EnvironmentObject private var model: AppModel
+
+    private var summary: ServiceSummary { model.draft.summary }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Service summary").font(.title3.weight(.semibold))
+                Text("The airflow report for this job. Fill it in by typing or with Speak, or pull it in from a photo or PDF of a summary sheet. It saves as you go.")
+                    .foregroundStyle(FieldColor.muted)
+                SummaryScanButton()
+                jobCard
+                FieldCard {
+                    Text("Job details").font(.headline)
+                    GrowingField(label: "Property / model", text: text(\.propertyModel, limit: summaryShortLimit))
+                    GrowingField(label: "Date / time", text: text(\.dateTime, limit: summaryShortLimit))
+                    MutedText(text: "Leave Date / time blank to print the job's date. Status: \(statusText). Change it on the job page.")
+                }
+                FieldCard {
+                    Text("Issue reported").font(.headline)
+                    GrowingField(label: "Issue reported", text: text(\.issue, limit: summaryFieldLimit))
+                }
+                FieldCard {
+                    Text("Work performed").font(.headline)
+                    GrowingField(label: "Work performed", text: text(\.workPerformed, limit: summaryFieldLimit))
+                    HStack(spacing: 12) {
+                        numberField("Design total CFM", text(\.designTotal, limit: summaryShortLimit))
+                        numberField("Cooling target CFM", text(\.coolingTarget, limit: summaryShortLimit))
+                    }
+                }
+                Text("Rooms (\(summary.rooms.count))").font(.title3.weight(.semibold))
+                MutedText(text: summary.rooms.isEmpty
+                    ? "No rooms yet. Add each room in this home with its measured, design, and cooling numbers."
+                    : "Measured can be one number or a range like 256 – 270.")
+                ForEach(Array(summary.rooms.enumerated()), id: \.element.id) { index, room in
+                    SummaryRoomCard(index: index, count: summary.rooms.count, roomID: room.id)
+                }
+                FieldButton(title: summary.rooms.isEmpty ? "Add room" : "Add another room", prominent: false, enabled: model.busy == nil) {
+                    model.addSummaryRoom()
+                }
+                MutedText(text: "To speak a room, add it, tap Speak this room, and say the room, then \"measured\", \"design\", and \"cooling\" with each number.")
+                FieldCard {
+                    Text("Total measured").font(.headline)
+                    let total = SummaryTotals.measuredTotal(summary.rooms)
+                    if total.isEmpty {
+                        MutedText(text: "Adds up by itself as rooms are measured.")
+                    } else {
+                        Text(total)
+                    }
+                    GrowingField(label: "Note under the total", text: text(\.totalNote, limit: summaryFieldLimit))
+                }
+                FieldCard {
+                    Text("Materials and equipment used").font(.headline)
+                    GrowingField(label: "Materials and equipment, one per line", text: text(\.materials, limit: summaryFieldLimit))
+                }
+                FieldCard {
+                    Text("Findings and recommendations").font(.headline)
+                    GrowingField(label: "Condition found", text: text(\.conditionFound, limit: summaryFieldLimit))
+                    GrowingField(label: "Next steps / follow-up", text: text(\.nextSteps, limit: summaryFieldLimit))
+                }
+                MutedText(text: "Signatures saved on the Signatures page print on this PDF, with lines to sign by hand.")
+                FieldButton(title: "Save service summary PDF", enabled: summary.hasText && model.busy == nil) {
+                    model.generateSummary()
+                }
+            }
+            .padding(20)
+        }
+        .navigationTitle("Service summary")
+    }
+
+    private var statusText: String {
+        let label = model.draft.status.map(JobStatuses.label) ?? ""
+        return label.isEmpty ? "not set" : label
+    }
+
+    /// What the PDF's customer block will show, so a missing address or phone is noticed here.
+    private var jobCard: some View {
+        let draft = model.draft
+        let rows = [
+            ("City and state", draft.cityState),
+            ("Customer name", draft.customerName),
+            ("Customer address", draft.customerAddress),
+            ("Customer phone", draft.customerPhone),
+            ("Technician 1", draft.technician1),
+            ("Technician 2", draft.technician2),
+        ].filter { !$0.1.trimmingCharacters(in: .whitespaces).isEmpty }
+        return FieldCard {
+            Text(draft.workOrder.isEmpty ? "Work order" : draft.workOrder).font(.headline)
+            if rows.isEmpty {
+                MutedText(text: "Add the city, customer, address, phone, and technicians on the job screen if you want them on the PDF.")
+            }
+            ForEach(rows, id: \.0) { row in
+                HStack(alignment: .top) {
+                    Text(row.0).font(.caption).foregroundStyle(FieldColor.muted).frame(width: 120, alignment: .leading)
+                    Text(row.1).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func text(_ key: WritableKeyPath<ServiceSummary, String>, limit: Int) -> Binding<String> {
+        Binding(
+            get: { model.draft.summary[keyPath: key] },
+            set: { newValue in model.updateSummary { $0[keyPath: key] = String(newValue.prefix(limit)) } }
+        )
+    }
+
+    private func numberField(_ label: String, _ binding: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.subheadline.weight(.semibold))
+            TextField(label, text: binding)
+                .keyboardType(.numbersAndPunctuation)
+                .textFieldStyle(.roundedBorder)
+        }
+    }
+}
+
+/// One room: its name and the three numbers. Speak this room listens for all four at once.
+private struct SummaryRoomCard: View {
+    let index: Int
+    let count: Int
+    let roomID: String
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var dictation = Dictation.shared
+
+    private var fieldID: String { "summary-room-" + roomID }
+
+    private var room: SummaryRoom {
+        model.draft.summary.rooms.first { $0.id == roomID } ?? SummaryRoom(id: roomID)
+    }
+
+    var body: some View {
+        let listening = dictation.isListening(fieldID)
+        FieldCard {
+            HStack {
+                Text(room.room.trimmingCharacters(in: .whitespaces).isEmpty ? "Room \(index + 1)" : room.room)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer()
+                if index > 0 {
+                    Button { move(-1) } label: { Image(systemName: "arrow.up").frame(width: 36, height: 36) }
+                        .accessibilityLabel("Move room up")
+                }
+                if index < count - 1 {
+                    Button { move(1) } label: { Image(systemName: "arrow.down").frame(width: 36, height: 36) }
+                        .accessibilityLabel("Move room down")
+                }
+                Button(role: .destructive) {
+                    if dictation.isListening(fieldID) { dictation.finish() }
+                    model.updateSummary { $0.rooms.removeAll { $0.id == roomID } }
+                } label: { Image(systemName: "trash").frame(width: 36, height: 36) }
+                    .accessibilityLabel("Remove room")
+            }
+            TextField("Room", text: binding(\.room), prompt: Text("Bedroom #2"))
+                .textInputAutocapitalization(.words)
+                .textFieldStyle(.roundedBorder)
+            HStack(spacing: 8) {
+                box("Measured", \.measured)
+                box("Design", \.design)
+                box("Cooling", \.cooling)
+            }
+            HStack {
+                Button(listening ? "Stop" : "Speak this room") {
+                    dictation.toggle(field: fieldID, current: "") { said in
+                        apply(SummarySpeech.parseRoom(said))
+                    } fail: { message in
+                        model.notice = message
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                if listening {
+                    Label("Listening…", systemImage: "mic.fill").font(.footnote).foregroundStyle(.red)
+                }
+            }
+        }
+        .onDisappear {
+            if dictation.isListening(fieldID) { dictation.finish() }
+        }
+    }
+
+    private func box(_ label: String, _ key: WritableKeyPath<SummaryRoom, String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption.weight(.semibold))
+            TextField(label, text: binding(key))
+                .keyboardType(.numbersAndPunctuation)
+                .textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private func binding(_ key: WritableKeyPath<SummaryRoom, String>) -> Binding<String> {
+        Binding(
+            get: { room[keyPath: key] },
+            set: { newValue in
+                model.updateSummary { summary in
+                    guard let at = summary.rooms.firstIndex(where: { $0.id == roomID }) else { return }
+                    summary.rooms[at][keyPath: key] = String(newValue.prefix(summaryShortLimit))
+                }
+            }
+        )
+    }
+
+    /// What was said fills the boxes it named. A box that wasn't mentioned keeps what it had.
+    private func apply(_ said: SummaryRoom) {
+        model.updateSummary { summary in
+            guard let at = summary.rooms.firstIndex(where: { $0.id == roomID }) else { return }
+            if !said.room.isEmpty { summary.rooms[at].room = said.room }
+            if !said.measured.isEmpty { summary.rooms[at].measured = said.measured }
+            if !said.design.isEmpty { summary.rooms[at].design = said.design }
+            if !said.cooling.isEmpty { summary.rooms[at].cooling = said.cooling }
+        }
+    }
+
+    private func move(_ step: Int) {
+        model.updateSummary { summary in
+            guard let from = summary.rooms.firstIndex(where: { $0.id == roomID }) else { return }
+            let to = from + step
+            guard summary.rooms.indices.contains(to) else { return }
+            summary.rooms.swapAt(from, to)
+        }
+    }
+}

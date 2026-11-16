@@ -72,6 +72,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
     public var photoLabels: [String: String]
     /// Absent on jobs saved before statuses existed. Never inferred.
     public var status: String?
+    /// The service summary (airflow report) page. Absent on jobs saved before it existed.
+    public var summary: ServiceSummary
 
     public init(
         version: Int = 1,
@@ -88,7 +90,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
         rewrites: [RewriteItem] = [],
         reportPhotos: [ReportPhoto] = [],
         photoLabels: [String: String] = [:],
-        status: String? = nil
+        status: String? = nil,
+        summary: ServiceSummary = ServiceSummary()
     ) {
         self.version = version
         self.workOrder = workOrder
@@ -105,11 +108,12 @@ public struct JobDraft: Codable, Equatable, Sendable {
         self.reportPhotos = reportPhotos
         self.photoLabels = photoLabels
         self.status = status
+        self.summary = summary
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, workOrder, folderName, cityState, customerName, customerAddress, customerPhone
-        case technician1, technician2, reportDate, problems, rewrites, reportPhotos, photoLabels, status
+        case technician1, technician2, reportDate, problems, rewrites, reportPhotos, photoLabels, status, summary
     }
 
     public init(from decoder: Decoder) throws {
@@ -130,6 +134,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
         // A file with something unexpected under photoLabels still opens. The labels are just left off.
         photoLabels = (try? container.decodeIfPresent([String: String].self, forKey: .photoLabels)) ?? [:]
         status = try container.decodeIfPresent(String.self, forKey: .status)
+        // A file with something unexpected under summary still opens. The summary just starts blank.
+        summary = (try? container.decodeIfPresent(ServiceSummary.self, forKey: .summary)) ?? ServiceSummary()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -151,6 +157,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
         if let status = JobStatuses.parse(status) {
             try container.encode(status, forKey: .status)
         }
+        try container.encode(summary, forKey: .summary)
     }
 
     public func normalized(today: Date = Date(), newID: () -> String = { UUID().uuidString }) -> JobDraft {
@@ -170,6 +177,7 @@ public struct JobDraft: Codable, Equatable, Sendable {
         copy.reportPhotos = cleanedReportPhotos(reportPhotos)
         copy.photoLabels = PhotoLabels.cleaned(photoLabels)
         copy.status = JobStatuses.parse(status)
+        copy.summary = summary.cleaned(newID: newID)
         copy.problems = problemsFixed.isEmpty ? [ProblemEntry(id: newID())] : problemsFixed
         let rewritesFixed = rewrites.map { item -> RewriteItem in
             var row = item

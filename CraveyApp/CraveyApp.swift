@@ -16,8 +16,12 @@ struct CraveyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(model)
+            // Shows the app as usual. Only when an office server is set up in Settings and that
+            // server is live does this ask for a sign-in first.
+            ServerGate {
+                RootView()
+                    .environmentObject(model)
+            }
         }
     }
 }

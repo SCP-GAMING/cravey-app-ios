@@ -91,6 +91,7 @@ struct JobView: View {
                 FieldButton(title: "Open in Files", prominent: false, enabled: model.busy == nil, action: model.openInFiles)
                 FieldButton(title: "Share folder", prominent: false, enabled: model.busy == nil, action: model.shareFolder)
                 FieldButton(title: "Save job zip to phone", prominent: false, enabled: model.busy == nil, action: model.saveJobZip)
+                SendToOfficeButton()
                 Button("Copy path", action: model.copyPath)
                     .font(InterFont.body(16, weight: .semibold))
                 if model.importedMovable > 0 {

@@ -69,8 +69,9 @@ struct SettingsView: View {
                 }
                 Button("Clear saved names") { model.alertMessage = nil; clearNames = true }
             }
+            ServerSettingsSection()
             Section("About") {
-                Text("Job files, photos, and signatures stay on this phone. Only the planner and mileage log use the internet, for maps and driving miles.")
+                Text("Job files, photos, and signatures stay on this phone. Only the planner and mileage log use the internet, for maps and driving miles. If the office has given you a server address and you signed in, a job is sent to the office only when you tap Send to the office.")
                 Link(destination: AppLinks.privacyPolicy) {
                     Label("Privacy policy", systemImage: "hand.raised")
                 }
@@ -847,6 +848,432 @@ private struct SummaryRoomCard: View {
             let to = from + step
             guard summary.rooms.indices.contains(to) else { return }
             summary.rooms.swapAt(from, to)
+        }
+    }
+}
+
+// MARK: - Office server
+
+// Signing in to the Cravey Server. None of this shows a sign-in or sends anything until a
+// server address has been typed into Settings.
+
+/// The boxes for signing in or creating an account, and the button that does it.
+@MainActor
+struct ServerSignInForm: View {
+    @ObservedObject private var session = ServerSession.shared
+    let creating: Bool
+    let done: (String) -> Void
+
+    init(creating: Bool, done: @escaping (String) -> Void) {
+        self.creating = creating
+        self.done = done
+    }
+
+    @State private var name = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var again = ""
+    @State private var problem = ""
+    @State private var busy = false
+
+    var body: some View {
+        Group {
+            if creating {
+                TextField("Your name", text: $name)
+                    .textContentType(.name)
+            }
+            TextField("Email", text: $email)
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Password", text: $password)
+                .textContentType(creating ? .newPassword : .password)
+            if creating {
+                SecureField("Password again", text: $again)
+                    .textContentType(.newPassword)
+                Text("At least 8 characters.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if !problem.isEmpty {
+                Text(problem).foregroundStyle(FieldColor.rust)
+            }
+            Button(busy ? "One moment..." : (creating ? "Create account" : "Sign in")) { go() }
+                .disabled(busy)
+        }
+    }
+
+    private func go() {
+        let typedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if creating && typedName.count < 2 {
+            problem = "Type your name."
+        } else if typedEmail.isEmpty || password.isEmpty {
+            problem = "Type your email and password."
+        } else if creating && password != again {
+            problem = "The two passwords don't match."
+        } else {
+            problem = ""
+        }
+        if !problem.isEmpty { return }
+        busy = true
+        let client = ServerClient(baseURL: session.url)
+        let secret = password
+        Task {
+            do {
+                let answer: SignInAnswer
+                if creating {
+                    answer = try await client.signUp(name: typedName, email: typedEmail, password: secret)
+                } else {
+                    answer = try await client.signIn(email: typedEmail, password: secret)
+                }
+                if let account = answer.account, !answer.token.isEmpty {
+                    session.signedInAs(token: answer.token, account: account)
+                    password = ""
+                    again = ""
+                    await session.check()
+                    done(creating ? "Your account is created. The office has to let you in before it can be used." : "Signed in.")
+                } else {
+                    problem = "The server didn't sign you in."
+                }
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}
+
+/// The "Office server" part of the Settings screen.
+@MainActor
+struct ServerSettingsSection: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var session = ServerSession.shared
+    @State private var address = ""
+    @State private var note = ""
+    @State private var busy = false
+    @State private var showSignIn = false
+    @State private var creating = false
+    @State private var showPassword = false
+    @State private var showInbox = false
+    @State private var inbox: [ReceivedWorkOrder] = []
+
+    var body: some View {
+        Section("Office server") {
+            Text("Leave this blank unless the office has given you a server address. With it blank, the app never asks you to sign in and nothing is sent anywhere.")
+            TextField("Server address", text: $address)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button(address.trimmingCharacters(in: .whitespaces).isEmpty && session.hasServer ? "Remove the server" : "Check") { check() }
+                .disabled(busy || (address.trimmingCharacters(in: .whitespaces).isEmpty && !session.hasServer))
+            if !note.isEmpty {
+                Text(note)
+            }
+            if session.hasServer {
+                if let account = session.account, session.signedIn {
+                    Text("Signed in as \(account.name) (\(account.standing)).")
+                    if session.canSend {
+                        Button("Received work orders") { loadInbox() }.disabled(busy)
+                    }
+                    Button("Change password") { showPassword = true }
+                    Button("Sign out") { signOut() }
+                } else {
+                    Button("Sign in") {
+                        creating = false
+                        showSignIn = true
+                    }
+                    Button("Create an account") {
+                        creating = true
+                        showSignIn = true
+                    }
+                }
+            }
+        }
+        .onAppear { address = session.url }
+        .sheet(isPresented: $showSignIn) {
+            NavigationStack {
+                Form {
+                    ServerSignInForm(creating: creating) { words in
+                        note = words
+                        showSignIn = false
+                    }
+                }
+                .navigationTitle(creating ? "Create an account" : "Sign in")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { showSignIn = false } }
+                }
+            }
+        }
+        .sheet(isPresented: $showPassword) {
+            ServerPasswordSheet { words in
+                if !words.isEmpty { note = words }
+                showPassword = false
+            }
+        }
+        .sheet(isPresented: $showInbox) {
+            NavigationStack {
+                List {
+                    if inbox.isEmpty {
+                        Text("Nothing has been sent to you yet.")
+                    }
+                    ForEach(inbox) { order in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text([order.received ? "" : "NEW", order.jobNumber.isEmpty ? "No job number" : order.jobNumber, order.title]
+                                .filter { !$0.isEmpty }.joined(separator: "  "))
+                                .font(.body.weight(.semibold))
+                            Text("From \(order.fromName)  \(order.fileName)").font(.footnote).foregroundStyle(.secondary)
+                            if !order.note.isEmpty {
+                                Text(order.note).font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Button(order.isJobZip ? "Bring this job onto the phone" : "Open or share") { open(order) }
+                                .disabled(busy)
+                        }
+                    }
+                }
+                .navigationTitle("Received work orders")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { showInbox = false } }
+                }
+            }
+        }
+    }
+
+    private func check() {
+        guard session.setURL(address) else {
+            note = "That doesn't look like a server address. It looks like 192.168.1.50:5080 or name.example.com."
+            return
+        }
+        address = session.url
+        guard session.hasServer else {
+            note = ""
+            return
+        }
+        busy = true
+        note = "Checking..."
+        Task {
+            await session.check()
+            if !session.reached {
+                note = session.message
+            } else if session.live {
+                note = "Connected. The server is live: everyone signs in."
+            } else {
+                note = "Connected. The server is in testing: signing in is optional."
+            }
+            busy = false
+        }
+    }
+
+    private func signOut() {
+        let client = ServerClient(baseURL: session.url, token: session.token)
+        Task {
+            // Signing out on this phone still happens when the server can't be told.
+            try? await client.signOut()
+            session.signOutHere()
+            await session.check()
+            note = "Signed out."
+        }
+    }
+
+    private func loadInbox() {
+        busy = true
+        let client = ServerClient(baseURL: session.url, token: session.token)
+        Task {
+            do {
+                inbox = try await client.inbox()
+                note = ""
+                showInbox = true
+            } catch {
+                note = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+
+    private func open(_ order: ReceivedWorkOrder) {
+        busy = true
+        let client = ServerClient(baseURL: session.url, token: session.token)
+        Task {
+            do {
+                let file = try await client.download(order)
+                // It stays marked as new if the server can't be told, which is harmless.
+                try? await client.markReceived(order.id)
+                showInbox = false
+                if order.isJobZip {
+                    model.importZip(file)
+                } else {
+                    model.sharePayload = SharePayload(urls: [file])
+                }
+            } catch {
+                note = error.localizedDescription
+                showInbox = false
+            }
+            busy = false
+        }
+    }
+}
+
+@MainActor
+private struct ServerPasswordSheet: View {
+    @ObservedObject private var session = ServerSession.shared
+    let done: (String) -> Void
+
+    init(done: @escaping (String) -> Void) {
+        self.done = done
+    }
+
+    @State private var current = ""
+    @State private var next = ""
+    @State private var again = ""
+    @State private var problem = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                SecureField("Current password", text: $current).textContentType(.password)
+                SecureField("New password (at least 8 characters)", text: $next).textContentType(.newPassword)
+                SecureField("New password again", text: $again).textContentType(.newPassword)
+                if !problem.isEmpty {
+                    Text(problem).foregroundStyle(FieldColor.rust)
+                }
+                Button(busy ? "One moment..." : "Change password") { change() }.disabled(busy)
+            }
+            .navigationTitle("Change password")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { done("") } }
+            }
+        }
+    }
+
+    private func change() {
+        if current.isEmpty || next.isEmpty {
+            problem = "Fill in every box."
+            return
+        }
+        if next != again {
+            problem = "The two new passwords don't match."
+            return
+        }
+        problem = ""
+        busy = true
+        let client = ServerClient(baseURL: session.url, token: session.token)
+        let old = current
+        let new = next
+        Task {
+            do {
+                try await client.changePassword(current: old, new: new)
+                done("Password changed. Other devices signed in to this account were signed out.")
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}
+
+/// The Job page's "Send to the office" button. Only there when the office has set up a server
+/// and this phone is signed in with an account the office has let in.
+@MainActor
+struct SendToOfficeButton: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var session = ServerSession.shared
+
+    var body: some View {
+        if session.canSend {
+            FieldButton(title: "Send to the office", prominent: false, enabled: model.busy == nil, action: model.sendJobToServer)
+        }
+    }
+}
+
+/// Wraps the whole app. It shows the app as usual unless a server is set up, that server is
+/// live, and this phone has no good sign-in. Then it shows the sign-in page instead.
+/// The server is asked again each time the app comes back to the front, at most once a minute.
+@MainActor
+struct ServerGate<Content: View>: View {
+    @ObservedObject private var session = ServerSession.shared
+    @Environment(\.scenePhase) private var scenePhase
+    private let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        Group {
+            if !session.hasServer || session.gate == .open {
+                content()
+            } else {
+                ServerSignInWall()
+            }
+        }
+        .task { await session.check(force: false) }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await session.check(force: false) }
+            }
+        }
+    }
+}
+
+@MainActor
+private struct ServerSignInWall: View {
+    @ObservedObject private var session = ServerSession.shared
+    @State private var creating = false
+    @State private var note = ""
+    @State private var busy = false
+
+    private var words: String {
+        switch session.gate {
+        case .waiting:
+            return "Your account is waiting for the office to let you in. Tap Check again after they have."
+        case .serverDown:
+            return (session.message.isEmpty ? "Can't reach the server." : session.message)
+                + " A sign-in is needed, so the app can't open until the server is back."
+        default:
+            return "Sign in to use the app."
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(words)
+                }
+                if session.gate == .signInNeeded {
+                    Section(creating ? "Create an account" : "Sign in") {
+                        ServerSignInForm(creating: creating) { words in note = words }
+                        Button(creating ? "I already have an account" : "Create an account") { creating.toggle() }
+                    }
+                } else {
+                    Section {
+                        Button(busy ? "Checking..." : "Check again") {
+                            busy = true
+                            Task {
+                                await session.check()
+                                busy = false
+                            }
+                        }
+                        .disabled(busy)
+                        if session.gate == .waiting {
+                            Button("Sign out") {
+                                session.signOutHere()
+                                Task { await session.check() }
+                            }
+                        }
+                    }
+                }
+                if !note.isEmpty {
+                    Section { Text(note) }
+                }
+                Section {
+                    Text("Server: \(session.url)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("The Cravey App")
         }
     }
 }

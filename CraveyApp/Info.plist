@@ -18,6 +18,13 @@
 	<string>UIStatusBarStyleLightContent</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>If the office gave you a server address inside the office network, the app connects to it to sign you in and send jobs to the office.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera takes job photos, videos, and receipt photos.</string>
 	<key>NSMicrophoneUsageDescription</key>

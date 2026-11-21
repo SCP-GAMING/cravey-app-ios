@@ -12,6 +12,38 @@ October 27, 2026; Apple asked for more information, which was sent October 31.
 
 
 ======================================================================
+1.23.0 (build 54)  -  November 21, 2026   (on the branch server-sign-in, not on main yet)
+======================================================================
+
+Matches the Android app 1.23.0. Groundwork for the office server. Nothing changes for anyone
+until a server address is typed into Settings: with it blank there is no sign-in, no account,
+and nothing is sent. Compiled and tested on a GitHub Mac. Not run on a real iPhone yet.
+
+Added
+- Settings has an "Office server" part: server address, Check, Sign in, Create an account,
+  Change password, Sign out, and Received work orders.
+- The sign-in rules are the same as the office programs (CraveyCore/ServerAccount.swift, with
+  tests): no address means always open; a server "in testing" makes signing in optional; a
+  "live" server lets in only a signed-in, active account; when a live server can't be reached,
+  a sign-in that was good in the last 14 days keeps working. ServerGate wraps the whole app and
+  shows the sign-in page instead of the app only in the locked cases.
+- The sign-in token is kept in the iPhone's Keychain. The password is never kept.
+- Job page, Folder card: "Send to the office" shows only when signed in with an active account.
+  It sends the same zip as Share folder to the office.
+- Received work orders lists what the office sent to this person. A job zip goes through the
+  normal import. A PDF or picture opens the share sheet.
+- Plain http is only allowed inside the office network. Any other address must be https.
+
+Before this can go to the App Store
+- Apple requires an app that lets people create an account to also let them delete it from
+  inside the app. The server needs a "delete my account" call and the app needs the button.
+- App Review needs a working sign-in to test with once the server is live.
+- The App Privacy answers and the privacy policy must say that account details and job files
+  go to the office's server.
+- The permanent server address should be built into the app so it can't be blanked out.
+
+
+======================================================================
 1.22.1 (build 53)  -  November 16, 2026
 ======================================================================
 

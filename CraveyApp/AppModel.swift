@@ -645,6 +645,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Sends this job to the office through the Cravey Server, as the same zip Share folder makes.
+    /// Only offered when a server address is set in Settings and this phone is signed in.
+    func sendJobToServer() {
+        guard let folder, busy == nil else { return }
+        let session = ServerSession.shared
+        guard session.canSend else {
+            alertMessage = "Sign in under Settings, Office server, first."
+            return
+        }
+        flushSave()
+        let client = ServerClient(baseURL: session.url, token: session.token)
+        // In a folder of its own, so the zip keeps the job's name when it reaches the office.
+        let holder = FileManager.default.temporaryDirectory.appendingPathComponent("send-\(UUID().uuidString)", isDirectory: true)
+        let zip = holder.appendingPathComponent("\(folder.lastPathComponent).zip")
+        busy = "Sending this job to the office..."
+        Task {
+            defer { try? FileManager.default.removeItem(at: holder) }
+            do {
+                try FileManager.default.createDirectory(at: holder, withIntermediateDirectories: true)
+                try JobZip.exportJob(folder: folder, to: zip)
+                let savedAs = try await client.uploadJob(zip)
+                busy = nil
+                alertMessage = savedAs.isEmpty ? "Sent to the office." : "Sent to the office as \(savedAs)."
+            } catch {
+                busy = nil
+                alertMessage = error.localizedDescription
+            }
+        }
+    }
+
     func shortPath() -> String {
         guard let folder else { return "" }
         return "FieldJobKit/\(folder.lastPathComponent)"

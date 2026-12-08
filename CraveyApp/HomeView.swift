@@ -301,6 +301,10 @@ struct HomeView: View {
     @State private var filter: HomeStatusFilter = .all
     @State private var debounced = ""
     @State private var showOlder = false
+    /// The job card being held right now, so it can dim while the hold counts.
+    @State private var heldJob: String?
+    /// How long a job must be held before the Rename and Delete menu opens. The same as Android.
+    private let holdSeconds = 3.0
 
     private var counts: StatusCounts {
         statusCounts(statuses: model.jobs.map(\.status), importedFlags: model.jobs.map { model.importedFlags[$0.folder.path] == true })
@@ -479,7 +483,9 @@ struct HomeView: View {
     private func jobCard(_ job: JobSummary) -> some View {
         let record = model.searchRecords[job.folder.path] ?? JobSearch.cardOnly(workOrder: job.workOrder, folderName: job.folder.lastPathComponent, customer: job.customerName, city: job.cityState)
         let match = JobSearch.match(record, query: debounced)
-        return Button { model.openExisting(job) } label: {
+        // Not a Button: a Button takes the whole touch for itself, so holding it never
+        // reached the hold-for-the-menu below. A plain card with its own tap and hold does both.
+        return VStack(spacing: 0) {
             FieldCard {
                 Text(job.workOrder).font(InterFont.body(18, weight: .semibold, relative: .headline))
                 let who = [job.customerName, job.cityState].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -498,11 +504,20 @@ struct HomeView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
-        .onLongPressGesture(minimumDuration: 3) {
+        .contentShape(Rectangle())
+        .opacity(heldJob == job.folder.path ? 0.55 : 1)
+        .onTapGesture { model.openExisting(job) }
+        .onLongPressGesture(minimumDuration: holdSeconds, maximumDistance: 30) {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            heldJob = nil
             model.jobMenu = job
+        } onPressingChanged: { pressing in
+            // The card dims while it is being held, so it is clear the hold is counting.
+            heldJob = pressing ? job.folder.path : nil
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Rename or delete job") { model.jobMenu = job }
     }
 
     private func snippet(_ match: SearchMatch) -> String {

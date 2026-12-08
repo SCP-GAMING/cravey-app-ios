@@ -12,6 +12,20 @@ October 27, 2026; Apple asked for more information, which was sent October 31.
 
 
 ======================================================================
+1.22.2 (build 54)  -  December 7, 2026
+======================================================================
+
+iPhone only. Compiled and started on a GitHub Mac. The hold itself has not been tried on a
+real iPhone yet.
+
+Fixed
+- Holding a job on the Home list for 3 seconds now opens the Rename and Delete job menu. It
+  never opened before: the job card was a button, and a button keeps the whole touch for
+  itself, so the hold was never noticed. The card now handles the tap and the hold itself.
+- The card dims while it is being held, so it is clear the hold is counting.
+
+
+======================================================================
 1.22.1 (build 53)  -  November 16, 2026
 ======================================================================
 

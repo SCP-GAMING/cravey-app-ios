@@ -538,6 +538,9 @@ struct FlexibleChips: View {
 
 struct GalleryView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage("galleryShowsGrid") private var asGrid = true
+    @State private var slides: GallerySlides?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -547,6 +550,12 @@ struct GalleryView: View {
                     Text(galleryNote).foregroundStyle(FieldColor.muted)
                 }
                 .font(InterFont.body(15, relative: .subheadline))
+                Picker("Show as", selection: $asGrid) {
+                    Text("Grid").tag(true)
+                    Text("List").tag(false)
+                }
+                .pickerStyle(.segmented)
+                MutedText(text: "Tap a picture to view it full screen, then swipe to go through them.")
                 fileBlock("Photos", empty: "No photos saved into this job yet.", kind: .photo)
                 fileBlock("Videos", empty: "No videos saved into this job yet.", kind: .video)
             }
@@ -554,6 +563,21 @@ struct GalleryView: View {
             .padding(.bottom, model.selected.isEmpty ? 0 : 88)
         }
         .safeAreaInset(edge: .bottom) { if !model.selected.isEmpty { SelectionBar() } }
+        .fullScreenCover(item: $slides) { slides in
+            QuickLookGallery(urls: slides.urls, start: slides.start) { self.slides = nil }
+                .ignoresSafeArea()
+        }
+    }
+
+    /// Photos first, then videos, the same order the screen shows them.
+    private var viewable: [SavedFile] {
+        model.media.filter { $0.kind == .photo } + model.media.filter { $0.kind == .video }
+    }
+
+    private func open(_ file: SavedFile) {
+        let all = viewable
+        let start = all.firstIndex(where: { $0.url == file.url }) ?? 0
+        slides = GallerySlides(urls: all.map(\.url), start: start)
     }
 
     private func fileBlock(_ title: String, empty: String, kind: MediaKind) -> some View {
@@ -561,10 +585,47 @@ struct GalleryView: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text("\(title) (\(files.count))").font(.headline)
             if files.isEmpty { MutedText(text: empty) }
-            ForEach(files) { file in
-                JobFileRow(file: file, includeSharePrint: false)
+            if asGrid {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+                    ForEach(files) { file in gridCell(file) }
+                }
+            } else {
+                ForEach(files) { file in
+                    JobFileRow(file: file, includeSharePrint: false)
+                        .contentShape(Rectangle())
+                        .onTapGesture { open(file) }
+                }
             }
         }
+    }
+
+    private func gridCell(_ file: SavedFile) -> some View {
+        let isSelected = model.selected.contains(file.url.path)
+        return Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay(FileThumb(url: file.url, kind: file.kind))
+            .overlay {
+                if isSelected {
+                    ZStack {
+                        FieldColor.navy.opacity(0.45)
+                        Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(.white)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if model.selected.isEmpty { open(file) } else { model.toggleSelected(file) }
+            }
+            .onLongPressGesture(minimumDuration: 0.5) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                model.toggleSelected(file)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(file.name)
+            .accessibilityValue(isSelected ? "Selected" : "Not selected")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Select") { model.toggleSelected(file) }
     }
 }
 

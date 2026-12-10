@@ -133,6 +133,50 @@ struct QuickLookPreview: UIViewControllerRepresentable {
     }
 }
 
+struct GallerySlides: Identifiable {
+    let urls: [URL]
+    let start: Int
+    let id = UUID()
+}
+
+/// The job's photos and videos in Apple's built-in viewer: swipe between them,
+/// pinch to zoom, and videos play in place. Opened full screen with a Done button.
+struct QuickLookGallery: UIViewControllerRepresentable {
+    let urls: [URL]
+    let start: Int
+    let onDone: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(urls: urls, onDone: onDone) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        controller.currentPreviewItemIndex = min(max(start, 0), max(urls.count - 1, 0))
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .done,
+            target: context.coordinator,
+            action: #selector(Coordinator.done)
+        )
+        return UINavigationController(rootViewController: controller)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let urls: [URL]
+        let onDone: () -> Void
+        init(urls: [URL], onDone: @escaping () -> Void) {
+            self.urls = urls
+            self.onDone = onDone
+        }
+        @objc func done() { onDone() }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { urls.count }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            urls[index] as NSURL
+        }
+    }
+}
+
 enum ThumbnailLoader {
     static func image(for url: URL, kind: MediaKind) async -> UIImage? {
         switch kind {

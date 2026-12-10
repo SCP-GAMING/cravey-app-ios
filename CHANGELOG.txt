@@ -2,13 +2,31 @@ THE CRAVEY APP - iOS (iPhone)
 CHANGELOG
 Cravey Contractors LLC
 
-The iPhone version of the field app. It follows the Android app 1.22.1 and uses the same job file
+The iPhone version of the field app. It follows the Android app 1.22.3 and uses the same job file
 format, so a job folder can be read by either version. Bundle id com.fieldjobkit.app.
 iPhone with iOS 16 or newer. Job files stay on the phone; there is no account and no cloud.
 Newest version first.
 
-Status: builds in Xcode and runs on iPhone. 1.14.0 (44) was submitted to App Review on
-October 27, 2026; Apple asked for more information, which was sent October 31.
+Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlisted app.
+1.22.2 (54) was sent to App Review on December 7, 2026.
+
+
+======================================================================
+1.22.3 (build 55)  -  December 9, 2026
+======================================================================
+
+- Gallery opens photos and videos inside the app. Tap any photo or video in a job's Gallery
+  and it opens full screen in Apple's built-in viewer with all the job's photos and videos
+  (photos first, then videos). Swipe left and right to go through them, pinch or double-tap
+  to zoom, and videos play right there. Done closes it. Share is in the viewer's toolbar.
+- Gallery grid. Photos and videos show as a three-across grid by default, with a Grid / List
+  switch at the top (the phone remembers the choice). Hold a picture to select it; while
+  anything is selected, taps select instead of opening. The list keeps the "..." menu for
+  label, text bubbles, move, save to phone, rename and delete, and tapping a row opens the
+  viewer.
+- Same as Android 1.22.3.
+
+Compiled and started on a GitHub Mac. Not yet tried on a real iPhone.
 
 
 ======================================================================

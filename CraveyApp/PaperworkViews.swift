@@ -18,6 +18,22 @@ struct WorkOrderView: View {
                                 if draft.problems.isEmpty { draft.problems = [ProblemEntry(id: UUID().uuidString)] }
                             }
                         }
+                        Button {
+                            model.setProblemDone(problem.id, !problem.done)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: problem.done ? "checkmark.square.fill" : "square").font(.title2)
+                                Text(problem.done ? "Done \u{2014} this work is finished" : "Done")
+                                    .font(.body.weight(.semibold))
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(problem.done ? FieldColor.navy : FieldColor.muted)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!problem.hasText)
+                        .accessibilityValue(problem.done ? "Done" : "Not done")
                         GrowingField(label: "Complaint / problem", text: problemText(problem.id, \.complaint))
                         GrowingField(label: "Notes", text: problemText(problem.id, \.notes))
                         GrowingField(label: "Solution", text: problemText(problem.id, \.solution))

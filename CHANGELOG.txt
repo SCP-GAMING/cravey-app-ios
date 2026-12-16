@@ -39,9 +39,18 @@ Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlist
   it, the map, notes only when typed, then each job's receipts from that week with totals. Saved
   as "Weekly Report Dec 14 - Dec 18 2026.pdf" with Open, Share, Print and Save to phone. Each
   week is a small file in the app's private folder, the same format as Android.
-- The days sheet also lists the job's work items with check boxes. With nothing checked every
-  item goes on the report; check only the finished work and only that is printed, so work left
-  for a rewrite isn't reported as done.
+- Work order page: each problem has a Done check. The weekly report lists only the items checked
+  Done (every item when none are checked), so work left for a return trip isn't reported as done.
+  Checking the last item offers to set the job to Completed.
+- Truck card at the top of Home: "N stops left" counts jobs not Completed and not on this week's
+  report. "End of day check-in" and, at 1-2 stops left, "send 2-Stop Trigger" (pick a return
+  window) open Messages with a text that starts "Dispatch:". Nothing is sent automatically.
+  Settings has Truck number or name and Dispatch phone.
+- Job page "This trip" card: weekly report buttons, Heavy stop (reasons + note, texts dispatch,
+  shows a HEAVY STOP tag and prints on the weekly report), and Create return job folder: a new
+  job "Return1-<work order>" with the same customer, only the unfinished tasks, and copies of the
+  photos and videos.
+- Setting a job to Completed without signatures reminds you to get the sign-off the same day.
 - Same as Android 1.22.3.
 
 Compiled and started on a GitHub Mac. Not yet tried on a real iPhone.

@@ -92,6 +92,7 @@ final class AppModel: ObservableObject {
     let store: JobStore
     let planner: PlannerModel
     let weekly = WeeklyReportStore()
+    let truck = TruckStore()
     let mileageLog: MileageModel
     let network = NetworkMonitor()
     var folder: URL?
@@ -667,7 +668,7 @@ final class AppModel: ObservableObject {
 
     func absolutePath() -> String { folder?.path ?? "" }
 
-    private func open(folder url: URL) {
+    func open(folder url: URL) {
         flushSave()
         do {
             draft = try store.read(folder: url)
@@ -966,7 +967,50 @@ extension AppModel {
     }
 
     func setStatus(_ status: String) {
+        let before = draft.status
         updateDraft { $0.status = status }
+        if status == JobStatuses.completed && before != JobStatuses.completed {
+            truck.markDone(draft.workOrder)
+            if let folder, !store.hasSignatures(in: folder) { truck.signOffReminder = true }
+        }
+    }
+
+    func setProblemDone(_ id: String, _ done: Bool) {
+        updateDraft { draft in
+            guard let index = draft.problems.firstIndex(where: { $0.id == id }) else { return }
+            draft.problems[index].done = done
+        }
+        if done && allWorkDone(draft) && JobStatuses.parse(draft.status) != JobStatuses.completed {
+            truck.askFinishAll = true
+        }
+    }
+
+    /// New job folder with the work not checked done, the same customer, and copies of the photos and videos.
+    func createReturnJob() {
+        guard busy == nil, let source = folder else { return }
+        flushSave()
+        let snapshot = draft
+        do {
+            let name = nextReturnName(snapshot.workOrder) { store.findJob(folderName: $0) != nil }
+            let created = try store.createJob(folderName: name)
+            try store.write(returnDraft(snapshot, name: name).normalized(), to: created)
+            let manager = FileManager.default
+            for kind in [MediaKind.photo, MediaKind.video] {
+                let from = store.directory(for: kind, in: source)
+                let to = store.directory(for: kind, in: created)
+                try? manager.createDirectory(at: to, withIntermediateDirectories: true)
+                let files = (try? manager.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []
+                for file in files where !file.lastPathComponent.hasPrefix(".") {
+                    let target = to.appendingPathComponent(file.lastPathComponent)
+                    if !manager.fileExists(atPath: target.path) { try? manager.copyItem(at: file, to: target) }
+                }
+            }
+            open(folder: created)
+            refreshJobs()
+            notice = "Created \(name). It has the unfinished work and copies of the photos and videos."
+        } catch {
+            alertMessage = error.localizedDescription
+        }
     }
 
     func forgetFile(named name: String, kind: MediaKind, in folder: URL) {

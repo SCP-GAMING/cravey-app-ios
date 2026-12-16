@@ -30,6 +30,8 @@ struct SettingsView: View {
     @State private var tech1 = ""
     @State private var tech2 = ""
     @State private var home = ""
+    @State private var truckName = ""
+    @State private var dispatchPhone = ""
     @State private var clearNames = false
 
     var body: some View {
@@ -50,6 +52,12 @@ struct SettingsView: View {
                 Text("Saved names fill in Technician 1 and Technician 2 whenever you start a new job.")
                 TextField("My name (Technician 1)", text: $tech1)
                 TextField("Partner name (Technician 2, optional)", text: $tech2)
+            }
+            Section("Truck and dispatch") {
+                Text("Used by the Truck card on Home. Check-in, 2-Stop Trigger, and Heavy stop texts open Messages with this number and start with \"Dispatch:\". Nothing is sent until you tap send.")
+                TextField("Truck number or name (2, or Blue truck)", text: $truckName)
+                TextField("Dispatch phone (optional)", text: $dispatchPhone)
+                    .keyboardType(.phonePad)
             }
             Section("Home address") {
                 Text("Saved on this phone. The address is looked up online to place the star on the planner map.")
@@ -110,6 +118,8 @@ struct SettingsView: View {
             tech1 = UserDefaults.standard.string(forKey: "tech_name_1") ?? ""
             tech2 = UserDefaults.standard.string(forKey: "tech_name_2") ?? ""
             home = UserDefaults.standard.string(forKey: "home_address") ?? ""
+            truckName = UserDefaults.standard.string(forKey: "truck_name") ?? ""
+            dispatchPhone = UserDefaults.standard.string(forKey: "dispatch_phone") ?? ""
             // A lookup cut short by closing the app would otherwise say "Checking..." forever,
             // with no way to try again.
             if model.homeGeocodeStatus == "checking" {
@@ -124,6 +134,8 @@ struct SettingsView: View {
             UserDefaults.standard.set(t1, forKey: "tech_name_1")
             UserDefaults.standard.set(t2, forKey: "tech_name_2")
             UserDefaults.standard.set(homeText, forKey: "home_address")
+            UserDefaults.standard.set(String(singleLine(truckName).prefix(240)).trimmingCharacters(in: .whitespaces), forKey: "truck_name")
+            UserDefaults.standard.set(String(singleLine(dispatchPhone).prefix(240)).trimmingCharacters(in: .whitespaces), forKey: "dispatch_phone")
             // An address that is already on the map is not looked up again every time Settings closes.
             let located = UserDefaults.standard.string(forKey: "home_geocoded_for") ?? ""
             let unchanged = homeText.trimmingCharacters(in: .whitespacesAndNewlines) == located && model.homeGeocodeStatus == "ok"
@@ -1024,7 +1036,8 @@ struct ReportRow: Identifiable, Equatable {
     var folder: URL?
     var id: String { job.workOrder }
     /// The lines printed: checked items, or every item when none are checked.
-    var work: [String] { chosenWork(items, done: job.done).map { "\u{2022} " + $0.text } }
+    var heavy: String
+    var work: [String] { chosenWork(items).map { "\u{2022} " + $0.text } }
 }
 
 /// The weekly report pages, one small file per week in the app's private support folder
@@ -1163,7 +1176,8 @@ final class WeeklyReportStore: ObservableObject {
                     if asked.isEmpty && fix.isEmpty { return nil }
                     return ReportWorkItem(
                         key: reportWorkKey(problem.id, index),
-                        text: fix.isEmpty ? asked : asked.isEmpty ? fix : "\(asked) \u{2014} \(fix)"
+                        text: fix.isEmpty ? asked : asked.isEmpty ? fix : "\(asked) \u{2014} \(fix)",
+                        done: problem.done
                     )
                 }
                 built.append(ReportRow(
@@ -1174,7 +1188,8 @@ final class WeeklyReportStore: ObservableObject {
                         .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", "),
                     items: items,
                     technicians: [draft?.technician1 ?? "", draft?.technician2 ?? ""],
-                    folder: folder
+                    folder: folder,
+                    heavy: draft?.heavyStop.trimmingCharacters(in: .whitespaces) ?? ""
                 ))
             }
             if Task.isCancelled || isoDay(week) != isoDay(self.week) { return }
@@ -1237,7 +1252,7 @@ final class WeeklyReportStore: ObservableObject {
                         place: row.place,
                         days: reportDaysLabel(row.job.days, long: true),
                         dates: reportDayDates(week, row.job.days),
-                        work: row.work,
+                        work: (row.heavy.isEmpty ? [] : ["HEAVY STOP: \(row.heavy)"]) + row.work,
                         onMap: row.job.lat != nil && row.job.lng != nil
                     )
                 },
@@ -1411,7 +1426,7 @@ struct WeeklyReportView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(job.days.isEmpty ? FieldColor.rust : FieldColor.navy)
                         if let row, !row.items.isEmpty {
-                            let shown = chosenWork(row.items, done: job.done).count
+                            let shown = chosenWork(row.items).count
                             Text(shown == row.items.count ? "All \(row.items.count) work items listed" : "\(shown) of \(row.items.count) work items listed")
                                 .font(.caption).foregroundStyle(FieldColor.muted)
                         }
@@ -1434,7 +1449,6 @@ struct ReportDaysSheet: View {
     let customer: String
     @State var picked: Set<String>
     let items: [ReportWorkItem]
-    @State var finished: Set<String>
     let onSave: ([String], [String]) -> Void
     let onRemove: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -1446,7 +1460,6 @@ struct ReportDaysSheet: View {
         self.customer = customer
         _picked = State(initialValue: picked)
         self.items = items
-        _finished = State(initialValue: done.filter { key in items.contains { $0.key == key } })
         self.onSave = onSave
         self.onRemove = onRemove
     }
@@ -1479,28 +1492,16 @@ struct ReportDaysSheet: View {
                     if items.isEmpty {
                         Text("This job has no work items written yet.").foregroundStyle(FieldColor.muted)
                     }
-                    ForEach(items) { item in
-                        Button {
-                            if finished.contains(item.key) { finished.remove(item.key) } else { finished.insert(item.key) }
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: finished.contains(item.key) ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(FieldColor.navy)
-                                    .font(.title3)
-                                Text(item.text).foregroundStyle(FieldColor.ink)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(minHeight: 44)
-                        }
-                        .accessibilityValue(finished.contains(item.key) ? "Checked" : "Not checked")
+                    ForEach(chosenWork(items)) { item in
+                        Text("\u{2022} " + item.text).foregroundStyle(FieldColor.ink)
                     }
                 } header: {
                     Text("Work done this week")
                 } footer: {
                     if !items.isEmpty {
-                        Text(finished.isEmpty
-                             ? "Nothing checked, so every item goes on the report. Check only the work that was finished to leave the rest off."
-                             : "Only the \(finished.count) checked of \(items.count) items go on the report.")
+                        Text(items.contains(where: \.done)
+                             ? "Only the \(chosenWork(items).count) of \(items.count) items checked Done on the Work order page go on the report."
+                             : "Nothing is checked Done on this job's Work order page, so every item goes on the report.")
                     }
                 }
                 Section {
@@ -1513,7 +1514,7 @@ struct ReportDaysSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(PlanDay.allCases.map(\.rawValue).filter { picked.contains($0) }, items.map(\.key).filter { finished.contains($0) })
+                        onSave(PlanDay.allCases.map(\.rawValue).filter { picked.contains($0) }, [])
                         dismiss()
                     }
                 }
@@ -1531,22 +1532,353 @@ struct ReportDaysSheet: View {
     }
 }
 
-struct WeekCard: View {
+
+// MARK: - Truck card, dispatch texts, heavy stop, return jobs
+
+struct DispatchDraft: Equatable {
+    var title: String
+    var text: String
+    var warning: String?
+    var triggerWindow: String?
+}
+
+enum TruckSheet: Identifiable, Equatable {
+    case trigger
+    case heavy
+    case message(DispatchDraft)
+    var id: String {
+        switch self {
+        case .trigger: return "trigger"
+        case .heavy: return "heavy"
+        case .message(let draft): return "message-\(draft.text)"
+        }
+    }
+}
+
+/// The truck's diary (truck-log.json in the app's private support folder) and the truck dialogs.
+@MainActor
+final class TruckStore: ObservableObject {
+    @Published var log = TruckLogFile()
+    @Published var sheet: TruckSheet?
+    @Published var signOffReminder = false
+    @Published var askFinishAll = false
+    @Published var askReturnJob = false
+
+    var truckName: String { UserDefaults.standard.string(forKey: "truck_name") ?? "" }
+    var dispatchPhone: String { UserDefaults.standard.string(forKey: "dispatch_phone") ?? "" }
+
+    private var url: URL { SupportFiles.directory().appendingPathComponent("truck-log.json") }
+
+    func load() {
+        guard let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(TruckLogFile.self, from: data) else {
+            log = TruckLogFile()
+            return
+        }
+        log = file
+    }
+
+    private func save(_ next: TruckLogFile) {
+        log = next
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(next) { try? data.write(to: url, options: .atomic) }
+    }
+
+    func markDone(_ workOrder: String) {
+        guard !workOrder.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        load()
+        save(log.marking(workOrder, today: Date()))
+    }
+
+    func settle(left: Int) {
+        let next = log.afterCount(left)
+        if next != log { save(next) }
+    }
+
+    /// Jobs on this phone not yet Completed and not on this week's report.
+    func left(_ model: AppModel) -> Int {
+        let week = model.weekly.thisWeek
+        let current = weekStartISO()
+        return model.jobs.filter { job in
+            let status = model.folder?.standardizedFileURL == job.folder.standardizedFileURL ? model.draft.status : job.status
+            return stillOnTruck(status: status, onWeekReport: week.weekStart == current && week.has(job.workOrder))
+        }.count
+    }
+
+    func finishedToday() -> Int { log.finishedOn(Date()).count }
+
+    func startCheckIn(_ model: AppModel) {
+        let finished = log.finishedOn(Date())
+        let unsigned = finished.filter { wo in
+            guard let folder = WorkOrderNames.key(wo).flatMap({ model.store.findJob(folderName: $0) }) else { return false }
+            return !model.store.hasSignatures(in: folder)
+        }
+        sheet = .message(DispatchDraft(
+            title: "End of day check-in",
+            text: checkInText(truck: truckName, finishedToday: finished.count, left: left(model)),
+            warning: unsigned.isEmpty ? nil : "Finished today without saved signatures: \(unsigned.joined(separator: ", ")). Get the homeowner's sign-off today."
+        ))
+    }
+
+    func startTrigger(window: String) {
+        sheet = .message(DispatchDraft(title: "2-Stop Trigger", text: triggerText(truck: truckName, window: window), triggerWindow: window))
+    }
+
+    func startHeavy(_ model: AppModel, reasons: Set<String>, note: String) {
+        let summary = heavySummary(reasons, note: note)
+        model.updateDraft { $0.heavyStop = summary.isEmpty ? "heavy stop" : summary }
+        sheet = .message(DispatchDraft(title: "Heavy stop", text: heavyText(truck: truckName, workOrder: model.draft.workOrder, summary: summary)))
+    }
+
+    /// Opens Messages with the text typed in. Nothing is sent until the person taps send.
+    func openMessages(_ draft: DispatchDraft, model: AppModel) {
+        sheet = nil
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: " -_.!~*'()")
+        let body = (draft.text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "").replacingOccurrences(of: " ", with: "%20")
+        let number = dispatchPhone.filter { $0.isNumber || $0 == "+" }
+        guard let link = URL(string: "sms:\(number)&body=\(body)") else { return }
+        UIApplication.shared.open(link) { opened in
+            Task { @MainActor in
+                if !opened {
+                    model.alertMessage = "Messages couldn't open on this phone."
+                } else if let window = draft.triggerWindow {
+                    self.load()
+                    var next = self.log
+                    next.triggerSent = true
+                    next.triggerWindow = window
+                    self.save(next)
+                }
+            }
+        }
+    }
+}
+
+struct TruckCard: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var truck: TruckStore
     @ObservedObject var weekly: WeeklyReportStore
 
     var body: some View {
-        let onWeek = weekly.has(model.draft.workOrder)
+        let left = truck.left(model)
+        let due = (1...triggerStops).contains(left) && !truck.log.triggerSent
+        VStack(alignment: .leading, spacing: 8) {
+            Text(truckLabel(truck.truckName).isEmpty ? "My truck" : truckLabel(truck.truckName))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(FieldColor.muted)
+            Text(left == 0 ? "No stops left" : left == 1 ? "1 stop left" : "\(left) stops left")
+                .font(.title.weight(.bold))
+                .foregroundStyle(due ? FieldColor.rust : FieldColor.ink)
+            MutedText(text: "Finished today: \(truck.finishedToday()). A job comes off the count when its status is Completed or it is added to this week's report.")
+            if truck.truckName.trimmingCharacters(in: .whitespaces).isEmpty {
+                Button("Add your truck number in Settings") { model.openSettings() }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            if due {
+                FieldButton(title: "2 stops left \u{2014} send 2-Stop Trigger", rust: false) { truck.sheet = .trigger }
+            } else if truck.log.triggerSent {
+                Text("2-Stop Trigger sent" + (truck.log.triggerWindow.isEmpty ? "" : " (return \(truck.log.triggerWindow))"))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(FieldColor.navy)
+            }
+            FieldButton(title: "End of day check-in", prominent: false) { truck.startCheckIn(model) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(due ? Color(red: 245 / 255, green: 231 / 255, blue: 226 / 255) : FieldColor.card, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(due ? FieldColor.rust : FieldColor.line, lineWidth: due ? 1.5 : 1))
+        .onAppear {
+            truck.load()
+            weekly.loadThisWeek()
+        }
+        .onChange(of: left) { value in truck.settle(left: value) }
+    }
+}
+
+struct TripCard: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var weekly: WeeklyReportStore
+    @ObservedObject var truck: TruckStore
+
+    var body: some View {
+        let draft = model.draft
+        let onWeek = weekly.has(draft.workOrder)
         FieldCard {
-            Text("Weekly report").font(.headline)
-            MutedText(text: onWeek ? "This job is on this week's report." : "Put this job on this week's report.")
+            Text("This trip").font(.headline)
+            if !draft.returnOf.isEmpty {
+                MutedText(text: "Return job for \(draft.returnOf).")
+            }
+            if !draft.heavyStop.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("HEAVY STOP")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(FieldColor.rust, in: Capsule())
+                    Text(draft.heavyStop)
+                }
+            }
+            MutedText(text: onWeek ? "On this week's report." : "Not on this week's report yet.")
             if onWeek {
                 FieldButton(title: "Open weekly report") { model.openWeeklyReport() }
                 FieldButton(title: "Remove from week", prominent: false) { weekly.removeCurrent(model) }
             } else {
-                FieldButton(title: "Add job to current week", enabled: !model.draft.workOrder.isEmpty) { weekly.add(model) }
+                FieldButton(title: "Add job to current week", enabled: !draft.workOrder.isEmpty) {
+                    weekly.add(model)
+                    truck.markDone(draft.workOrder)
+                }
+            }
+            if draft.heavyStop.isEmpty {
+                FieldButton(title: "Heavy stop", prominent: false) { truck.sheet = .heavy }
+            } else {
+                FieldButton(title: "Clear heavy stop", prominent: false) { model.updateDraft { $0.heavyStop = "" } }
+            }
+            if hasOpenWork(draft) {
+                FieldButton(title: "Create return job folder", prominent: false) { truck.askReturnJob = true }
             }
         }
         .onAppear { weekly.loadThisWeek() }
+    }
+}
+
+/// The truck sheets and alerts, attached once at the top of the app.
+struct TruckSheets: ViewModifier {
+    @ObservedObject var truck: TruckStore
+    let model: AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $truck.sheet) { sheet in
+                switch sheet {
+                case .trigger: TriggerSheet(truck: truck)
+                case .heavy: HeavySheet(truck: truck, model: model)
+                case .message(let draft): DispatchSheet(draft: draft, phone: truck.dispatchPhone) { truck.openMessages(draft, model: model) }
+                }
+            }
+            .alert("Get the sign-off today", isPresented: $truck.signOffReminder) {
+                Button("Open signatures") { model.openSignatures() }
+                Button("Later", role: .cancel) {}
+            } message: {
+                Text("This job is Completed but the homeowner's signatures aren't saved yet. Signed paperwork is due the same day.")
+            }
+            .alert("All work is done", isPresented: $truck.askFinishAll) {
+                Button("Set to Completed") { model.setStatus(JobStatuses.completed) }
+                Button("Not yet", role: .cancel) {}
+            } message: {
+                Text("Every task on this work order is checked done. Set the job's status to Completed?")
+            }
+            .alert("Create return job folder?", isPresented: $truck.askReturnJob) {
+                Button("Create") { model.createReturnJob() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                let open = model.draft.problems.filter { $0.hasText && !$0.done }.count
+                Text("A new job named like Return1-\(model.draft.workOrder) is made with the same customer, the \(open) task\(open == 1 ? "" : "s") not checked done, and copies of this job's photos and videos. This job stays as it is.")
+            }
+    }
+}
+
+private struct DispatchSheet: View {
+    let draft: DispatchDraft
+    let phone: String
+    let onOpen: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let warning = draft.warning { Text(warning).foregroundStyle(FieldColor.rust) }
+                    MutedText(text: "This text opens in Messages. Nothing is sent until you tap send.")
+                    Text(draft.text)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(red: 230 / 255, green: 237 / 255, blue: 242 / 255), in: RoundedRectangle(cornerRadius: 12))
+                    if phone.trimmingCharacters(in: .whitespaces).isEmpty {
+                        MutedText(text: "No dispatch phone is saved in Settings, so pick who to send it to in Messages.")
+                    }
+                    FieldButton(title: "Open Messages", action: onOpen)
+                }
+                .padding(20)
+            }
+            .navigationTitle(draft.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+}
+
+private struct ChipGrid: View {
+    let choices: [String]
+    let selected: Set<String>
+    let onPick: (String) -> Void
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+            ForEach(choices, id: \.self) { choice in
+                let on = selected.contains(choice)
+                Button { onPick(choice) } label: {
+                    HStack(spacing: 4) {
+                        if on { Image(systemName: "checkmark") }
+                        Text(choice).font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(on ? Color.white : FieldColor.navy)
+                    .background(on ? FieldColor.navy : Color(red: 230 / 255, green: 237 / 255, blue: 242 / 255), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(on ? "Picked" : "Not picked")
+            }
+        }
+    }
+}
+
+private struct TriggerSheet: View {
+    @ObservedObject var truck: TruckStore
+    @State private var window = ""
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("When will you be back for the next load? Pick one, or leave it blank.")
+                    ChipGrid(choices: returnWindows, selected: [window]) { picked in window = window == picked ? "" : picked }
+                    FieldButton(title: "Next") { truck.startTrigger(window: window) }
+                }
+                .padding(20)
+            }
+            .navigationTitle("2-Stop Trigger")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { truck.sheet = nil } } }
+        }
+    }
+}
+
+private struct HeavySheet: View {
+    @ObservedObject var truck: TruckStore
+    let model: AppModel
+    @State private var reasons: Set<String> = []
+    @State private var note = ""
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("What makes this a heavy stop? Pick all that apply.")
+                    ChipGrid(choices: heavyReasons, selected: reasons) { picked in
+                        if reasons.contains(picked) { reasons.remove(picked) } else { reasons.insert(picked) }
+                    }
+                    TextField("Short note (optional)", text: $note)
+                        .padding(10)
+                        .background(FieldColor.card, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(FieldColor.line, lineWidth: 1))
+                    FieldButton(title: "Next", enabled: !reasons.isEmpty || !note.trimmingCharacters(in: .whitespaces).isEmpty) {
+                        truck.startHeavy(model, reasons: reasons, note: String(note.prefix(200)))
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("Heavy stop")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { truck.sheet = nil } } }
+        }
     }
 }

@@ -131,10 +131,13 @@ public let weeklyNotesLimit = 4_000
 public struct ReportWorkItem: Equatable, Sendable, Identifiable {
     public var key: String
     public var text: String
+    /// The Done check on the job's Work order page.
+    public var done: Bool
     public var id: String { key }
-    public init(key: String, text: String) {
+    public init(key: String, text: String, done: Bool = false) {
         self.key = key
         self.text = text
+        self.done = done
     }
 }
 
@@ -144,10 +147,9 @@ public func reportWorkKey(_ id: String, _ index: Int) -> String {
     return trimmed.isEmpty ? "#\(index)" : trimmed
 }
 
-/// Checked items only; with nothing checked (or nothing checked still there) every item counts.
-public func chosenWork(_ items: [ReportWorkItem], done: [String]) -> [ReportWorkItem] {
-    if done.isEmpty { return items }
-    let picked = items.filter { done.contains($0.key) }
+/// Items checked done; with nothing checked every item counts, so a new user loses nothing.
+public func chosenWork(_ items: [ReportWorkItem]) -> [ReportWorkItem] {
+    let picked = items.filter(\.done)
     return picked.isEmpty ? items : picked
 }
 

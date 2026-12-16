@@ -81,7 +81,7 @@ struct JobView: View {
                 ForEach(pdfs) { file in
                     JobFileRow(file: file, includeSharePrint: true)
                 }
-                WeekCard(weekly: model.weekly)
+                TripCard(weekly: model.weekly, truck: model.truck)
                 FinishCard()
                 Text("Folder").font(InterFont.body(18, weight: .semibold, relative: .headline))
                 Text(model.shortPath()).font(.body.weight(.semibold))

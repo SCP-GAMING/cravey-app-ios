@@ -5,12 +5,26 @@ public struct ProblemEntry: Codable, Equatable, Identifiable, Sendable {
     public var complaint: String
     public var notes: String
     public var solution: String
+    /// Checked on the Work order page when this piece of work is finished.
+    public var done: Bool
 
-    public init(id: String = "", complaint: String = "", notes: String = "", solution: String = "") {
+    public init(id: String = "", complaint: String = "", notes: String = "", solution: String = "", done: Bool = false) {
         self.id = id
         self.complaint = complaint
         self.notes = notes
         self.solution = solution
+        self.done = done
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, complaint, notes, solution, done }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        complaint = try c.decodeIfPresent(String.self, forKey: .complaint) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        solution = try c.decodeIfPresent(String.self, forKey: .solution) ?? ""
+        done = (try? c.decodeIfPresent(Bool.self, forKey: .done)) ?? false
     }
 
     public var hasText: Bool {
@@ -74,6 +88,10 @@ public struct JobDraft: Codable, Equatable, Sendable {
     public var status: String?
     /// The service summary (airflow report) page. Absent on jobs saved before it existed.
     public var summary: ServiceSummary
+    /// Why this is a heavy stop ("active leak, mold"). Blank when it isn't one.
+    public var heavyStop: String
+    /// The work order this return job continues, e.g. "72394". Blank for a first visit.
+    public var returnOf: String
 
     public init(
         version: Int = 1,
@@ -91,7 +109,9 @@ public struct JobDraft: Codable, Equatable, Sendable {
         reportPhotos: [ReportPhoto] = [],
         photoLabels: [String: String] = [:],
         status: String? = nil,
-        summary: ServiceSummary = ServiceSummary()
+        summary: ServiceSummary = ServiceSummary(),
+        heavyStop: String = "",
+        returnOf: String = ""
     ) {
         self.version = version
         self.workOrder = workOrder
@@ -109,11 +129,14 @@ public struct JobDraft: Codable, Equatable, Sendable {
         self.photoLabels = photoLabels
         self.status = status
         self.summary = summary
+        self.heavyStop = heavyStop
+        self.returnOf = returnOf
     }
 
     private enum CodingKeys: String, CodingKey {
         case version, workOrder, folderName, cityState, customerName, customerAddress, customerPhone
         case technician1, technician2, reportDate, problems, rewrites, reportPhotos, photoLabels, status, summary
+        case heavyStop, returnOf
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +159,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
         status = try container.decodeIfPresent(String.self, forKey: .status)
         // A file with something unexpected under summary still opens. The summary just starts blank.
         summary = (try? container.decodeIfPresent(ServiceSummary.self, forKey: .summary)) ?? ServiceSummary()
+        heavyStop = (try? container.decodeIfPresent(String.self, forKey: .heavyStop)) ?? ""
+        returnOf = (try? container.decodeIfPresent(String.self, forKey: .returnOf)) ?? ""
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -158,6 +183,8 @@ public struct JobDraft: Codable, Equatable, Sendable {
             try container.encode(status, forKey: .status)
         }
         try container.encode(summary, forKey: .summary)
+        try container.encode(heavyStop, forKey: .heavyStop)
+        try container.encode(returnOf, forKey: .returnOf)
     }
 
     public func normalized(today: Date = Date(), newID: () -> String = { UUID().uuidString }) -> JobDraft {

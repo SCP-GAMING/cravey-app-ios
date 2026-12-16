@@ -91,6 +91,7 @@ struct RootView: View {
         .sheet(item: $model.pdfReady) { ready in
             PdfSavedSheet(ready: ready)
         }
+        .modifier(TruckSheets(truck: model.truck, model: model))
         .confirmationDialog("Open the address in", isPresented: directionsShown, titleVisibility: .visible) {
             ForEach(model.pendingDirections.indices, id: \.self) { index in
                 Button(model.pendingDirections[index].0) {
@@ -331,6 +332,7 @@ struct HomeView: View {
             ScrollView {
                 let listed = JobListCache.split(shown, collapse: collapse)
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    TruckCard(truck: model.truck, weekly: model.weekly)
                     startCard
                     tile("map", "Job planner", "Map and weekly plan", model.openPlanner)
                     tile("car", "Mileage log", "Trips and miles", model.openMileage)

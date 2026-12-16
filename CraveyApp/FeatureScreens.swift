@@ -1010,3 +1010,498 @@ enum DecorFiles {
         return urls
     }
 }
+
+
+// MARK: - Weekly report
+
+struct ReportRow: Identifiable, Equatable {
+    var number: Int
+    var job: WeeklyReportJob
+    var customer: String
+    var place: String
+    var work: [String]
+    var technicians: [String]
+    var folder: URL?
+    var id: String { job.workOrder }
+}
+
+/// The weekly report pages, one small file per week in the app's private support folder
+/// (weekly-reports/2026-12-13.json), never inside a job folder.
+@MainActor
+final class WeeklyReportStore: ObservableObject {
+    @Published var week: Date = currentWeekStart()
+    @Published var report = WeeklyReportFile(weekStart: weekStartISO())
+    @Published var rows: [ReportRow] = []
+    @Published var map: UIImage?
+    @Published var loading = false
+    @Published var thisWeek = WeeklyReportFile()
+    private var refreshTask: Task<Void, Never>?
+
+    private var directory: URL {
+        let url = SupportFiles.directory().appendingPathComponent("weekly-reports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func read(_ week: Date) -> WeeklyReportFile {
+        let key = isoDay(week)
+        let url = directory.appendingPathComponent("\(key).json")
+        guard let data = try? Data(contentsOf: url),
+              var file = try? JSONDecoder().decode(WeeklyReportFile.self, from: data) else {
+            return WeeklyReportFile(weekStart: key)
+        }
+        file.weekStart = key
+        return file
+    }
+
+    @discardableResult
+    func update(_ week: Date, _ change: (WeeklyReportFile) -> WeeklyReportFile) -> WeeklyReportFile {
+        let current = read(week)
+        var next = change(current)
+        next.weekStart = isoDay(week)
+        if next != current {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            if let data = try? encoder.encode(next) {
+                try? data.write(to: directory.appendingPathComponent("\(isoDay(week)).json"), options: .atomic)
+            }
+        }
+        if isoDay(week) == weekStartISO() { thisWeek = next }
+        if isoDay(week) == isoDay(self.week) { report = next }
+        return next
+    }
+
+    var isThisWeek: Bool { isoDay(week) == weekStartISO() }
+
+    func show(_ week: Date, model: AppModel) {
+        self.week = week
+        report = read(week)
+        rows = []
+        map = nil
+        refresh(model)
+    }
+
+    func loadThisWeek() { thisWeek = read(currentWeekStart()) }
+
+    func has(_ workOrder: String) -> Bool {
+        !workOrder.isEmpty && thisWeek.weekStart == weekStartISO() && thisWeek.has(workOrder)
+    }
+
+    func add(_ model: AppModel) {
+        let workOrder = model.draft.workOrder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !workOrder.isEmpty else { return }
+        let address = model.draft.customerAddress
+        let city = model.draft.cityState
+        Task {
+            let place = await findPlace(model, workOrder: workOrder, address: address, city: city)
+            let week = currentWeekStart()
+            update(week) { $0.adding(workOrder, today: Date(), lat: place?.0, lng: place?.1) }
+            if isoDay(week) == isoDay(self.week) { refresh(model) }
+            model.notice = "Added to this week's report. Pick the days worked on the Weekly report page."
+        }
+    }
+
+    func removeCurrent(_ model: AppModel) {
+        let workOrder = model.draft.workOrder
+        update(currentWeekStart()) { $0.removing(workOrder) }
+        if isThisWeek { refresh(model) }
+        model.notice = "Removed from this week's report."
+    }
+
+    func setDays(_ workOrder: String, _ days: [String], model: AppModel) {
+        update(week) { $0.withDays(workOrder, days) }
+        refresh(model)
+    }
+
+    func remove(_ workOrder: String, model: AppModel) {
+        update(week) { $0.removing(workOrder) }
+        refresh(model)
+    }
+
+    func setNotes(_ text: String) {
+        let clean = String(text.prefix(weeklyNotesLimit))
+        update(week) { var next = $0; next.notes = clean; return next }
+    }
+
+    private func findPlace(_ model: AppModel, workOrder: String, address: String, city: String) async -> (Double, Double)? {
+        if let pin = model.planner.file.entries.first(where: { sameWorkOrder($0.workOrder, workOrder) }) {
+            return (pin.lat, pin.lng)
+        }
+        let query = [address, city].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if query.isEmpty { return nil }
+        guard let hit = (try? await AddressLookup.lookup(query))?.first else { return nil }
+        return (hit.lat, hit.lng)
+    }
+
+    /// Reads each job's details, finds missing places, and redraws the map.
+    func refresh(_ model: AppModel) {
+        refreshTask?.cancel()
+        let week = self.week
+        refreshTask = Task {
+            loading = true
+            defer { loading = false }
+            var built: [ReportRow] = []
+            for (index, job) in report.ordered().enumerated() {
+                var job = job
+                let folder = WorkOrderNames.key(job.workOrder).flatMap { model.store.findJob(folderName: $0) }
+                let draft = folder.flatMap { try? model.store.read(folder: $0) }
+                if (job.lat == nil || job.lng == nil), let draft,
+                   let place = await findPlace(model, workOrder: job.workOrder, address: draft.customerAddress, city: draft.cityState) {
+                    job.lat = place.0
+                    job.lng = place.1
+                    if isoDay(week) == isoDay(self.week) {
+                        update(week) { $0.withPlace(job.workOrder, lat: place.0, lng: place.1) }
+                    }
+                }
+                let work: [String] = (draft?.problems ?? []).compactMap { problem in
+                    let asked = problem.complaint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? problem.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : problem.complaint.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let fix = problem.solution.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if asked.isEmpty && fix.isEmpty { return nil }
+                    return "\u{2022} " + (fix.isEmpty ? asked : asked.isEmpty ? fix : "\(asked) \u{2014} \(fix)")
+                }
+                built.append(ReportRow(
+                    number: index + 1,
+                    job: job,
+                    customer: draft?.customerName.trimmingCharacters(in: .whitespaces) ?? "",
+                    place: [draft?.customerAddress ?? "", draft?.cityState ?? ""]
+                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", "),
+                    work: work,
+                    technicians: [draft?.technician1 ?? "", draft?.technician2 ?? ""],
+                    folder: folder
+                ))
+            }
+            if Task.isCancelled || isoDay(week) != isoDay(self.week) { return }
+            rows = built
+            map = await ReportMap.picture(rows: built, size: CGSize(width: 1000, height: 620))
+        }
+    }
+
+    func buildPdf(_ model: AppModel) {
+        guard !report.jobs.isEmpty else {
+            model.alertMessage = "Add at least one job to this week first. Open a job and tap Add job to current week."
+            return
+        }
+        model.busy = "Building the weekly report PDF\u{2026}"
+        let week = self.week
+        let rows = self.rows
+        let notes = report.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let store = model.store
+        Task {
+            let defaults = UserDefaults.standard
+            let settingsNames = [defaults.string(forKey: "tech_name_1") ?? "", defaults.string(forKey: "tech_name_2") ?? ""]
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            let techs = reportTechnicians(settingsNames.isEmpty ? rows.flatMap(\.technicians) : settingsNames)
+            let groups: [ReportReceiptGroup] = rows.map { row in
+                guard let folder = row.folder else {
+                    return ReportReceiptGroup(workOrder: row.job.workOrder, customer: row.customer, receipts: [])
+                }
+                let entries = Dictionary(store.readReceipts(folder: folder).map { ($0.fileName, $0) }, uniquingKeysWith: { a, _ in a })
+                let photos = store.listMedia(folder: folder).filter { $0.kind == .receipt }
+                let lines: [(Date, ReportReceiptLine)] = photos.compactMap { photo in
+                    let saved = (try? photo.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
+                    let entry = entries[photo.name]
+                    guard receiptInWeek(date: entry?.date ?? "", saved: saved, weekStart: week) else { return nil }
+                    let when = parseISODay(entry?.date ?? "") ?? saved
+                    return (when, ReportReceiptLine(
+                        date: formatPlannerDate(when),
+                        vendor: entry?.vendor ?? "",
+                        category: entry?.category ?? "",
+                        amountCents: entry?.amountCents
+                    ))
+                }
+                return ReportReceiptGroup(
+                    workOrder: row.job.workOrder,
+                    customer: row.customer,
+                    receipts: lines.sorted { $0.0 < $1.0 }.map(\.1)
+                )
+            }
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.dateFormat = "MMMM d, yyyy"
+            let reportModel = WeeklyReportModel(
+                range: reportRangeLabel(week),
+                generated: "Created " + created.string(from: Date()),
+                technicians: techs,
+                jobs: rows.map { row in
+                    ReportJobLine(
+                        number: row.number,
+                        workOrder: row.job.workOrder,
+                        customer: row.customer,
+                        place: row.place,
+                        days: reportDaysLabel(row.job.days, long: true),
+                        dates: reportDayDates(week, row.job.days),
+                        work: row.work,
+                        onMap: row.job.lat != nil && row.job.lng != nil
+                    )
+                },
+                notes: notes,
+                receipts: groups
+            )
+            let picture = await ReportMap.picture(rows: rows, size: CGSize(width: 1600, height: 1000))
+            do {
+                let url = try WeeklyReportPdf.write(reportModel, map: picture, fileName: reportFileName(week), logo: UIImage(named: "Logo"))
+                model.busy = nil
+                model.pdfReady = PdfReady(url: url, body: "\(url.deletingPathExtension().lastPathComponent) is ready.", jobName: url.deletingPathExtension().lastPathComponent)
+            } catch {
+                model.busy = nil
+                model.alertMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// A still Apple Maps picture with numbered pins matching the report list.
+enum ReportMap {
+    @MainActor
+    static func picture(rows: [ReportRow], size: CGSize) async -> UIImage? {
+        let pins = rows.compactMap { row -> (Int, CLLocationCoordinate2D)? in
+            guard let lat = row.job.lat, let lng = row.job.lng else { return nil }
+            return (row.number, CLLocationCoordinate2D(latitude: lat, longitude: lng))
+        }
+        guard !pins.isEmpty else { return nil }
+        var rect = MKMapRect.null
+        for pin in pins {
+            let point = MKMapPoint(pin.1)
+            rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+        }
+        let minimum = 4_000.0
+        if rect.size.width < minimum || rect.size.height < minimum {
+            rect = rect.insetBy(dx: -max(0, minimum - rect.size.width) / 2, dy: -max(0, minimum - rect.size.height) / 2)
+        }
+        rect = rect.insetBy(dx: -rect.size.width * 0.18, dy: -rect.size.height * 0.18)
+        let options = MKMapSnapshotter.Options()
+        options.mapRect = rect
+        options.size = size
+        options.scale = 1
+        options.pointOfInterestFilter = .excludingAll
+        let snapshot: MKMapSnapshotter.Snapshot
+        do {
+            snapshot = try await MKMapSnapshotter(options: options).start()
+        } catch {
+            return nil
+        }
+        let scale = max(1, size.width / 700)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            snapshot.image.draw(at: .zero)
+            let navy = UIColor(red: 31 / 255, green: 58 / 255, blue: 77 / 255, alpha: 1)
+            let radius = 14 * scale
+            for pin in pins.sorted(by: { $0.0 < $1.0 }) {
+                let point = snapshot.point(for: pin.1)
+                let circle = UIBezierPath(ovalIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                navy.setFill()
+                circle.fill()
+                UIColor.white.setStroke()
+                circle.lineWidth = 3 * scale
+                circle.stroke()
+                let text = "\(pin.0)" as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 15 * scale), .foregroundColor: UIColor.white]
+                let textSize = text.size(withAttributes: attributes)
+                text.draw(at: CGPoint(x: point.x - textSize.width / 2, y: point.y - textSize.height / 2), withAttributes: attributes)
+            }
+        }
+    }
+}
+
+struct WeeklyReportView: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var weekly: WeeklyReportStore
+    @State private var editing: WeeklyReportJob?
+    @State private var notes = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button("\u{2039} Previous") { move(-1) }
+                    Spacer()
+                    Text(reportRangeLabel(weekly.week)).font(.headline).multilineTextAlignment(.center)
+                    Spacer()
+                    Button("Next \u{203A}") { move(1) }.disabled(weekly.isThisWeek)
+                }
+                .frame(minHeight: 44)
+                MutedText(text: "Open a job and tap Add job to current week. Then tap each job here to pick the days it was worked. The PDF lists the jobs, a map, your notes, and that week's receipts.")
+                Text("Jobs (\(weekly.report.jobs.count))").font(.headline)
+                if weekly.report.jobs.isEmpty {
+                    MutedText(text: weekly.isThisWeek ? "No jobs added this week yet." : "No jobs were added that week.")
+                }
+                ForEach(Array(weekly.report.ordered().enumerated()), id: \.element.workOrder) { index, job in
+                    jobCard(index + 1, job)
+                }
+                if !weekly.report.jobs.isEmpty {
+                    Text("Map").font(.headline).padding(.top, 8)
+                    ZStack {
+                        Color(red: 230 / 255, green: 237 / 255, blue: 242 / 255)
+                        if let map = weekly.map {
+                            Image(uiImage: map).resizable().scaledToFit()
+                        } else if weekly.loading {
+                            ProgressView()
+                        } else {
+                            MutedText(text: "No job addresses could be found for the map.").padding()
+                        }
+                    }
+                    .aspectRatio(1000 / 620, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .accessibilityLabel("Map of this week's jobs, numbered like the list")
+                }
+                Text("Notes (optional)").font(.headline).padding(.top, 8)
+                TextField("Left off the PDF when empty", text: $notes, axis: .vertical)
+                    .lineLimit(3...10)
+                    .padding(10)
+                    .background(FieldColor.card, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(FieldColor.line, lineWidth: 1))
+                    .onChange(of: notes) { value in weekly.setNotes(value) }
+                FieldButton(
+                    title: "Create weekly report PDF",
+                    enabled: model.busy == nil && !weekly.report.jobs.isEmpty && !weekly.loading
+                ) { weekly.buildPdf(model) }
+                    .padding(.top, 8)
+            }
+            .padding(20)
+        }
+        .onAppear {
+            weekly.show(currentWeekStart(), model: model)
+            notes = weekly.report.notes
+        }
+        .sheet(item: $editing) { job in
+            ReportDaysSheet(
+                workOrder: job.workOrder,
+                customer: weekly.rows.first { $0.job.workOrder == job.workOrder }?.customer ?? "",
+                picked: Set(job.days)
+            ) { days in
+                weekly.setDays(job.workOrder, days, model: model)
+            } onRemove: {
+                weekly.remove(job.workOrder, model: model)
+            }
+        }
+    }
+
+    private func move(_ weeks: Int) {
+        let next = Calendar.current.date(byAdding: .day, value: 7 * weeks, to: weekly.week) ?? weekly.week
+        weekly.show(next, model: model)
+        notes = weekly.report.notes
+    }
+
+    private func jobCard(_ number: Int, _ job: WeeklyReportJob) -> some View {
+        let row = weekly.rows.first { $0.job.workOrder == job.workOrder }
+        return Button { editing = job } label: {
+            FieldCard {
+                HStack(alignment: .top, spacing: 12) {
+                    Text("\(number)")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(FieldColor.navy, in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(job.workOrder).font(.headline).foregroundStyle(FieldColor.ink)
+                        let details = [row?.customer ?? "", row?.place ?? ""].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+                        if !details.isEmpty { Text(details).foregroundStyle(FieldColor.muted) }
+                        if row != nil && row?.folder == nil {
+                            Text("This job's folder isn't on this phone.").foregroundStyle(FieldColor.rust)
+                        }
+                        Text(reportDaysLabel(job.days, long: true))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(job.days.isEmpty ? FieldColor.rust : FieldColor.navy)
+                        if row != nil && (job.lat == nil || job.lng == nil) {
+                            Text("Not on the map yet (address not found).").font(.caption).foregroundStyle(FieldColor.muted)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "calendar.badge.plus").foregroundStyle(FieldColor.navy)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Pick the days worked")
+    }
+}
+
+struct ReportDaysSheet: View {
+    let workOrder: String
+    let customer: String
+    @State var picked: Set<String>
+    let onSave: ([String]) -> Void
+    let onRemove: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemove = false
+
+    init(workOrder: String, customer: String, picked: Set<String>, onSave: @escaping ([String]) -> Void, onRemove: @escaping () -> Void) {
+        self.workOrder = workOrder
+        self.customer = customer
+        _picked = State(initialValue: picked)
+        self.onSave = onSave
+        self.onRemove = onRemove
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(PlanDay.allCases, id: \.self) { day in
+                        Button {
+                            if picked.contains(day.rawValue) { picked.remove(day.rawValue) } else { picked.insert(day.rawValue) }
+                        } label: {
+                            HStack {
+                                Text(day.label).foregroundStyle(FieldColor.ink)
+                                Spacer()
+                                if picked.contains(day.rawValue) {
+                                    Image(systemName: "checkmark").foregroundStyle(FieldColor.navy)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                        }
+                        .accessibilityValue(picked.contains(day.rawValue) ? "Picked" : "Not picked")
+                    }
+                } header: {
+                    Text([workOrder, customer].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                } footer: {
+                    Text("Tap every day this job was worked. A job that took more than one day can have several.")
+                }
+                Section {
+                    Button("Remove job from this report", role: .destructive) { confirmRemove = true }
+                }
+            }
+            .navigationTitle("Days worked")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        onSave(PlanDay.allCases.map(\.rawValue).filter { picked.contains($0) })
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog("Remove \(workOrder) from this report?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    onRemove()
+                    dismiss()
+                }
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("The job itself is not changed.")
+            }
+        }
+    }
+}
+
+struct WeekCard: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var weekly: WeeklyReportStore
+
+    var body: some View {
+        let onWeek = weekly.has(model.draft.workOrder)
+        FieldCard {
+            Text("Weekly report").font(.headline)
+            MutedText(text: onWeek ? "This job is on this week's report." : "Put this job on this week's report.")
+            if onWeek {
+                FieldButton(title: "Open weekly report") { model.openWeeklyReport() }
+                FieldButton(title: "Remove from week", prominent: false) { weekly.removeCurrent(model) }
+            } else {
+                FieldButton(title: "Add job to current week", enabled: !model.draft.workOrder.isEmpty) { weekly.add(model) }
+            }
+        }
+        .onAppear { weekly.loadThisWeek() }
+    }
+}

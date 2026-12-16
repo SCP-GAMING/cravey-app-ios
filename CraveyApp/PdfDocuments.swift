@@ -923,3 +923,347 @@ enum WeeklyPdf {
         (try? store.read(folder: folder))?.customerPhone
     }
 }
+
+// MARK: - Weekly report PDF
+
+struct ReportJobLine {
+    var number: Int
+    var workOrder: String
+    var customer: String
+    var place: String
+    var days: String
+    var dates: String
+    var work: [String]
+    var onMap: Bool
+}
+
+struct ReportReceiptLine {
+    var date: String
+    var vendor: String
+    var category: String
+    var amountCents: Int?
+}
+
+struct ReportReceiptGroup {
+    var workOrder: String
+    var customer: String
+    var receipts: [ReportReceiptLine]
+}
+
+struct WeeklyReportModel {
+    var range: String
+    var generated: String
+    var technicians: String?
+    var jobs: [ReportJobLine]
+    var notes: String
+    var receipts: [ReportReceiptGroup]
+}
+
+/// Weekly report: work orders and days with the work under each, a map with numbered pins,
+/// notes only when written, then that week's receipts. Same layout as the Android PDF.
+enum WeeklyReportPdf {
+    static func write(_ model: WeeklyReportModel, map: UIImage?, fileName: String, logo: UIImage?) throws -> URL {
+        let dest = SupportFiles.caches().appendingPathComponent(fileName)
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        try renderer.writePDF(to: dest) { ctx in
+            Drawing(ctx: ctx, model: model, map: map, logo: logo).all()
+        }
+        return dest
+    }
+
+    private final class Drawing {
+        let ctx: UIGraphicsPDFRendererContext
+        let model: WeeklyReportModel
+        let map: UIImage?
+        let logo: UIImage?
+        var y: CGFloat = 0
+        var page = 0
+        let left: CGFloat = 40
+        let right: CGFloat = 572
+        let bottom: CGFloat = 744
+        let line: CGFloat = 15
+
+        let navy = UIColor(red: 31 / 255, green: 58 / 255, blue: 77 / 255, alpha: 1)
+        let rust = UIColor(red: 110 / 255, green: 46 / 255, blue: 28 / 255, alpha: 1)
+        let ink = UIColor(red: 28 / 255, green: 25 / 255, blue: 21 / 255, alpha: 1)
+        let muted = UIColor(red: 90 / 255, green: 84 / 255, blue: 74 / 255, alpha: 1)
+        let rule = UIColor(red: 176 / 255, green: 168 / 255, blue: 154 / 255, alpha: 1)
+        let band = UIColor(red: 244 / 255, green: 240 / 255, blue: 232 / 255, alpha: 1)
+
+        var body: [NSAttributedString.Key: Any] { [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: ink] }
+        var bold: [NSAttributedString.Key: Any] { [.font: UIFont.boldSystemFont(ofSize: 11), .foregroundColor: ink] }
+        var big: [NSAttributedString.Key: Any] { [.font: UIFont.boldSystemFont(ofSize: 12), .foregroundColor: ink] }
+        var kicker: [NSAttributedString.Key: Any] { [.font: UIFont.boldSystemFont(ofSize: 9), .foregroundColor: rust, .kern: 0.7] }
+        var header: [NSAttributedString.Key: Any] { [.font: UIFont.boldSystemFont(ofSize: 8.5), .foregroundColor: UIColor.white] }
+        var italic: [NSAttributedString.Key: Any] { [.font: UIFont.italicSystemFont(ofSize: 9), .foregroundColor: muted] }
+
+        let colNumber: CGFloat = 46
+        let colOrder: CGFloat = 68
+        let colCustomer: CGFloat = 158
+        let colDays: CGFloat = 400
+
+        init(ctx: UIGraphicsPDFRendererContext, model: WeeklyReportModel, map: UIImage?, logo: UIImage?) {
+            self.ctx = ctx
+            self.model = model
+            self.map = map
+            self.logo = logo
+        }
+
+        func all() {
+            newPage()
+            if let techs = model.technicians {
+                draw(techs, at: left, big)
+                y += 24
+            }
+            jobs()
+            mapBlock()
+            if !model.notes.isEmpty {
+                y += 10
+                kickerLine("NOTES")
+                for paragraph in model.notes.components(separatedBy: "\n") where !paragraph.trimmingCharacters(in: .whitespaces).isEmpty {
+                    for text in wrap(paragraph, width: right - left, body) {
+                        room(line)
+                        draw(text, at: left, body)
+                        y += line
+                    }
+                    y += 4
+                }
+            }
+            receipts()
+            footer()
+        }
+
+        // MARK: pages
+
+        func newPage() {
+            if page > 0 { footer() }
+            ctx.beginPage()
+            page += 1
+            let first = page == 1
+            let height: CGFloat = first ? 78 : 44
+            navy.setFill()
+            ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 612, height: height))
+            rust.setFill()
+            ctx.cgContext.fill(CGRect(x: 0, y: height, width: 612, height: 4))
+            var textLeft: CGFloat = left
+            if let logo, logo.size.height > 0 {
+                let logoHeight: CGFloat = first ? 58 : 32
+                let logoWidth = logoHeight * logo.size.width / logo.size.height
+                UIColor.white.setFill()
+                ctx.cgContext.fill(CGRect(x: 0, y: 0, width: 10 + logoWidth + 12, height: height + 4))
+                logo.draw(in: CGRect(x: 10, y: (height + 4 - logoHeight) / 2, width: logoWidth, height: logoHeight))
+                textLeft = 10 + logoWidth + 12 + 14
+            }
+            let white: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: first ? 18 : 12), .foregroundColor: UIColor.white]
+            if first {
+                ("Weekly report" as NSString).draw(at: CGPoint(x: textLeft, y: 14), withAttributes: white)
+                (model.range as NSString).draw(at: CGPoint(x: textLeft, y: 38), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 12), .foregroundColor: UIColor.white])
+                (model.generated as NSString).draw(at: CGPoint(x: textLeft, y: 57), withAttributes: [.font: UIFont.systemFont(ofSize: 10), .foregroundColor: UIColor(white: 0.9, alpha: 1)])
+                y = 98
+            } else {
+                ("Weekly report  \u{00B7}  \(model.range)" as NSString).draw(at: CGPoint(x: textLeft, y: 15), withAttributes: white)
+                y = 64
+            }
+        }
+
+        func footer() {
+            let text = "Page \(page)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 8), .foregroundColor: muted]
+            text.draw(at: CGPoint(x: right - text.size(withAttributes: attributes).width, y: 760), withAttributes: attributes)
+        }
+
+        func room(_ height: CGFloat) {
+            if y + height > bottom { newPage() }
+        }
+
+        func draw(_ text: String, at x: CGFloat, _ attributes: [NSAttributedString.Key: Any]) {
+            (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attributes)
+        }
+
+        func kickerLine(_ text: String) {
+            room(18 + line)
+            draw(text, at: left, kicker)
+            y += 18
+        }
+
+        func wrap(_ text: String, width: CGFloat, _ attributes: [NSAttributedString.Key: Any]) -> [String] {
+            var lines: [String] = []
+            var current = ""
+            for word in text.split(separator: " ", omittingEmptySubsequences: true).map(String.init) {
+                let candidate = current.isEmpty ? word : current + " " + word
+                if (candidate as NSString).size(withAttributes: attributes).width <= width || current.isEmpty {
+                    current = candidate
+                } else {
+                    lines.append(current)
+                    current = word
+                }
+            }
+            if !current.isEmpty { lines.append(current) }
+            return lines.isEmpty ? [""] : lines
+        }
+
+        // MARK: sections
+
+        func tableHeader() {
+            navy.setFill()
+            ctx.cgContext.fill(CGRect(x: left, y: y, width: right - left, height: 22))
+            let base = y + 6
+            ("#" as NSString).draw(at: CGPoint(x: colNumber, y: base), withAttributes: header)
+            ("WORK ORDER" as NSString).draw(at: CGPoint(x: colOrder, y: base), withAttributes: header)
+            ("CUSTOMER / LOCATION" as NSString).draw(at: CGPoint(x: colCustomer, y: base), withAttributes: header)
+            ("DAYS WORKED" as NSString).draw(at: CGPoint(x: colDays, y: base), withAttributes: header)
+            y += 22
+        }
+
+        func jobs() {
+            kickerLine("WORK ORDERS THIS WEEK")
+            if model.jobs.isEmpty {
+                draw("No jobs were added to this week.", at: left, body)
+                y += line
+                return
+            }
+            room(22 + 60)
+            tableHeader()
+            for job in model.jobs {
+                let orderLines = wrap(job.workOrder, width: colCustomer - colOrder - 8, bold)
+                let nameLines = wrap(job.customer.isEmpty ? "No customer name" : job.customer, width: colDays - colCustomer - 8, bold)
+                let placeLines = job.place.isEmpty ? [] : wrap(job.place, width: colDays - colCustomer - 8, body)
+                let dayLines = wrap(job.days, width: right - colDays - 6, bold)
+                let dateLines = job.dates.isEmpty ? [] : wrap(job.dates, width: right - colDays - 6, body)
+                let rowLines = max(orderLines.count, nameLines.count + placeLines.count, dayLines.count + dateLines.count)
+                let rowHeight = CGFloat(rowLines) * line + 10
+                let work = (job.work.isEmpty ? ["No work items written on this work order."] : job.work)
+                    .flatMap { wrap($0, width: right - colOrder - 12, body) }
+                if y + rowHeight + line + 6 > bottom {
+                    newPage()
+                    tableHeader()
+                }
+                band.setFill()
+                ctx.cgContext.fill(CGRect(x: left, y: y, width: right - left, height: rowHeight))
+                let top = y + 5
+                ("\(job.number)" as NSString).draw(at: CGPoint(x: colNumber, y: top), withAttributes: bold)
+                for (i, text) in orderLines.enumerated() {
+                    (text as NSString).draw(at: CGPoint(x: colOrder, y: top + CGFloat(i) * line), withAttributes: bold)
+                }
+                for (i, text) in (nameLines + placeLines).enumerated() {
+                    (text as NSString).draw(at: CGPoint(x: colCustomer, y: top + CGFloat(i) * line), withAttributes: i < nameLines.count ? bold : body)
+                }
+                for (i, text) in (dayLines + dateLines).enumerated() {
+                    (text as NSString).draw(at: CGPoint(x: colDays, y: top + CGFloat(i) * line), withAttributes: i < dayLines.count ? bold : body)
+                }
+                y += rowHeight + 4
+                for (index, text) in work.enumerated() {
+                    if y + line > bottom {
+                        newPage()
+                        tableHeader()
+                        draw("#\(job.number) \(job.workOrder) (continued)", at: colOrder, italic)
+                        y += line
+                    }
+                    draw(text, at: colOrder + (index == 0 || text.hasPrefix("\u{2022}") ? 0 : 10), body)
+                    y += line
+                }
+                rule.setStroke()
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: left, y: y + 3))
+                path.addLine(to: CGPoint(x: right, y: y + 3))
+                path.lineWidth = 0.7
+                path.stroke()
+                y += 8
+            }
+        }
+
+        func mapBlock() {
+            guard !model.jobs.isEmpty else { return }
+            y += 10
+            guard let map, map.size.width > 0 else {
+                kickerLine("JOB LOCATIONS")
+                draw("No job locations could be found for the map.", at: left, body)
+                y += line
+                return
+            }
+            let height = (right - left) * map.size.height / map.size.width
+            room(18 + height + 10)
+            draw("JOB LOCATIONS", at: left, kicker)
+            y += 18
+            let box = CGRect(x: left, y: y, width: right - left, height: height)
+            map.draw(in: box)
+            rule.setStroke()
+            UIBezierPath(rect: box).stroke()
+            y += height + 6
+            let missing = model.jobs.filter { !$0.onMap }
+            if !missing.isEmpty {
+                let text = "Not on the map (address not found): " + missing.map { "#\($0.number) \($0.workOrder)" }.joined(separator: ", ")
+                for part in wrap(text, width: right - left, body) {
+                    room(line)
+                    draw(part, at: left, body)
+                    y += line
+                }
+            }
+        }
+
+        func receipts() {
+            y += 10
+            kickerLine("RECEIPTS THIS WEEK")
+            let groups = model.receipts.filter { !$0.receipts.isEmpty }
+            if groups.isEmpty {
+                draw("No receipts were added to these jobs this week.", at: left, body)
+                y += line
+                return
+            }
+            let colVendor = left + 70
+            let colCategory = left + 300
+            var weekTotal = 0
+            var anyAmount = false
+            for group in groups {
+                room(line * 3 + 8)
+                draw([group.workOrder, group.customer].filter { !$0.isEmpty }.joined(separator: "  \u{00B7}  "), at: left, bold)
+                y += line + 4
+                var total = 0
+                for receipt in group.receipts {
+                    room(line)
+                    draw(receipt.date, at: left, body)
+                    draw(fit(receipt.vendor.isEmpty ? "Receipt" : receipt.vendor, colCategory - colVendor - 8), at: colVendor, body)
+                    draw(fit(receipt.category, right - 80 - colCategory), at: colCategory, body)
+                    let amount = receipt.amountCents.map(dollars) ?? "No amount"
+                    draw(amount, at: right - (amount as NSString).size(withAttributes: body).width, body)
+                    if let cents = receipt.amountCents {
+                        total += cents
+                        anyAmount = true
+                    }
+                    y += line
+                }
+                room(line + 6)
+                let text = "Total \(dollars(total))"
+                draw(text, at: right - (text as NSString).size(withAttributes: bold).width, bold)
+                y += line + 8
+                weekTotal += total
+            }
+            if anyAmount && groups.count > 1 {
+                room(line + 8)
+                ink.setStroke()
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: left, y: y))
+                path.addLine(to: CGPoint(x: right, y: y))
+                path.stroke()
+                y += 3
+                let text = "Week total \(dollars(weekTotal))"
+                draw(text, at: right - (text as NSString).size(withAttributes: big).width, big)
+                y += line + 8
+            }
+        }
+
+        func fit(_ text: String, _ width: CGFloat) -> String {
+            if (text as NSString).size(withAttributes: body).width <= width { return text }
+            var cut = text
+            while !cut.isEmpty && ((cut + "\u{2026}") as NSString).size(withAttributes: body).width > width { cut.removeLast() }
+            return cut + "\u{2026}"
+        }
+
+        func dollars(_ cents: Int) -> String {
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .currency
+            formatter.locale = Locale(identifier: "en_US")
+            return formatter.string(from: NSNumber(value: Double(cents) / 100)) ?? "$\(cents / 100)"
+        }
+    }
+}

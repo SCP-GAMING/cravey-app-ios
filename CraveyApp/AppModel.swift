@@ -91,6 +91,7 @@ final class AppModel: ObservableObject {
 
     let store: JobStore
     let planner: PlannerModel
+    let weekly = WeeklyReportStore()
     let mileageLog: MileageModel
     let network = NetworkMonitor()
     var folder: URL?
@@ -866,6 +867,7 @@ enum Route: Hashable {
     case summary
     case imported
     case decor
+    case weeklyReport
 }
 
 extension AppModel {
@@ -883,6 +885,7 @@ extension AppModel {
     func openPlanner() { path.append(Route.planner) }
     func openMileage() { path.append(Route.mileage) }
     func openDecor() { path.append(Route.decor) }
+    func openWeeklyReport() { path.append(Route.weeklyReport) }
     func openAddTrip() { path.append(Route.addTrip) }
     func openReceiptsOverview() { path.append(Route.receiptsOverview) }
     func openReceipts() { path.append(Route.receipts) }

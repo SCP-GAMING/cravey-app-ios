@@ -285,6 +285,7 @@ struct RootView: View {
         case .summary: ServiceSummaryView()
         case .imported: ImportedArchiveView()
         case .decor: DecorView()
+        case .weeklyReport: WeeklyReportView(weekly: model.weekly)
         }
     }
 }
@@ -334,6 +335,7 @@ struct HomeView: View {
                     tile("map", "Job planner", "Map and weekly plan", model.openPlanner)
                     tile("car", "Mileage log", "Trips and miles", model.openMileage)
                     tile("doc.text", "Receipts", "Totals and export", model.openReceiptsOverview)
+                    tile("calendar", "Weekly report", "Jobs, days, map, and receipts for the week", model.openWeeklyReport)
                     tile("paintpalette", "D\u{00E9}cor Selections", "Cabinets, counters, panels, siding, floors", model.openDecor)
                     tile("square.and.arrow.down", "Import job", "Open a job zip someone sent you", model.askImport)
                     HStack(spacing: 8) {
@@ -601,6 +603,7 @@ extension Route {
         case .summary: return "HVAC Summary"
         case .imported: return "Imported"
         case .decor: return "D\u{00E9}cor Selections"
+        case .weeklyReport: return "Weekly report"
         }
     }
 }

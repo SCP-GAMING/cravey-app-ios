@@ -30,6 +30,15 @@ Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlist
   samples across. Tap one to open it full screen in the same viewer as the Gallery: pinch to
   zoom and swipe through every sample. Upgrade items are marked. The page has a neutral title
   with no maker name or logo.
+- Weekly report. The Job page has a Weekly report card with "Add job to current week" (once
+  added: Open weekly report / Remove from week). A new Home tile opens the Weekly report page:
+  Previous / Next week, the week's jobs numbered in day order, tap a job to pick the days it was
+  worked (Monday-Friday, several allowed) or remove it, a map with numbered pins (Apple Maps),
+  an optional notes box, and "Create weekly report PDF". The PDF has the week's dates and
+  "Techs:" on top, a table of work orders with days and dates and each job's work items under
+  it, the map, notes only when typed, then each job's receipts from that week with totals. Saved
+  as "Weekly Report Dec 14 - Dec 18 2026.pdf" with Open, Share, Print and Save to phone. Each
+  week is a small file in the app's private folder, the same format as Android.
 - Same as Android 1.22.3.
 
 Compiled and started on a GitHub Mac. Not yet tried on a real iPhone.

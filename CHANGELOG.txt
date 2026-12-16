@@ -24,6 +24,12 @@ Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlist
   anything is selected, taps select instead of opening. The list keeps the "..." menu for
   label, text bubbles, move, save to phone, rename and delete, and tapping a row opens the
   viewer.
+- Décor Selections page, opened from a new tile on the Home screen. The décor chart cut into its
+  33 samples plus the whole chart, grouped the same way (Cabinets, Countertops, Main Panels,
+  Accent Panels, Exterior Choices, Shutters, Interior Paint, Tiles, Flooring, Carpet), two big
+  samples across. Tap one to open it full screen in the same viewer as the Gallery: pinch to
+  zoom and swipe through every sample. Upgrade items are marked. The page has a neutral title
+  with no maker name or logo.
 - Same as Android 1.22.3.
 
 Compiled and started on a GitHub Mac. Not yet tried on a real iPhone.

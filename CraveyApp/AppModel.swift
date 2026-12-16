@@ -865,6 +865,7 @@ enum Route: Hashable {
     case equipment
     case summary
     case imported
+    case decor
 }
 
 extension AppModel {
@@ -881,6 +882,7 @@ extension AppModel {
     func openSettings() { path.append(Route.settings) }
     func openPlanner() { path.append(Route.planner) }
     func openMileage() { path.append(Route.mileage) }
+    func openDecor() { path.append(Route.decor) }
     func openAddTrip() { path.append(Route.addTrip) }
     func openReceiptsOverview() { path.append(Route.receiptsOverview) }
     func openReceipts() { path.append(Route.receipts) }

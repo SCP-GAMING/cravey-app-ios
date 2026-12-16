@@ -850,3 +850,163 @@ private struct SummaryRoomCard: View {
         }
     }
 }
+
+
+// MARK: - Décor Selections
+
+struct DecorSample: Hashable {
+    let name: String
+    let asset: String
+}
+
+struct DecorSection: Hashable {
+    let title: String
+    let samples: [DecorSample]
+}
+
+/// The décor chart cut into its samples, with the same names and groups as the printed chart.
+let decorSections: [DecorSection] = [
+    DecorSection(title: "Cabinets", samples: [
+            DecorSample(name: "Eastern White Oak", asset: "decor_eastern_white_oak"),
+            DecorSample(name: "Coal", asset: "decor_coal"),
+            DecorSample(name: "Foxwood", asset: "decor_foxwood"),
+            DecorSample(name: "Mossy Grove", asset: "decor_mossy_grove"),
+    ]),
+    DecorSection(title: "Countertops", samples: [
+            DecorSample(name: "Silver Quartzite", asset: "decor_silver_quartzite"),
+            DecorSample(name: "Basalt Slate", asset: "decor_basalt_slate"),
+            DecorSample(name: "Luxe Mango", asset: "decor_luxe_mango"),
+            DecorSample(name: "Calacatta Cava", asset: "decor_calacatta_cava"),
+            DecorSample(name: "Argento Romano", asset: "decor_argento_romano"),
+    ]),
+    DecorSection(title: "Main Panels", samples: [
+            DecorSample(name: "Corrado Ash", asset: "decor_corrado_ash"),
+            DecorSample(name: "Juno Cream", asset: "decor_juno_cream"),
+            DecorSample(name: "Bermuda Arctic", asset: "decor_bermuda_arctic"),
+            DecorSample(name: "Verbena Dune", asset: "decor_verbena_dune"),
+    ]),
+    DecorSection(title: "Accent Panels", samples: [
+            DecorSample(name: "Felicity Mushroom", asset: "decor_felicity_mushroom"),
+            DecorSample(name: "Mae Black Onyx", asset: "decor_mae_black_onyx"),
+    ]),
+    DecorSection(title: "Exterior Choices", samples: [
+            DecorSample(name: "Driftwood", asset: "decor_driftwood"),
+            DecorSample(name: "Cypress", asset: "decor_cypress"),
+            DecorSample(name: "Clay", asset: "decor_clay"),
+            DecorSample(name: "Nantucket (Upgrade)", asset: "decor_nantucket_upgrade"),
+            DecorSample(name: "Smoky Ash (Upgrade)", asset: "decor_smoky_ash_upgrade"),
+            DecorSample(name: "White B&B (Upgrade)", asset: "decor_white_b_b_upgrade"),
+            DecorSample(name: "Carbon B&B (Upgrade)", asset: "decor_carbon_b_b_upgrade"),
+    ]),
+    DecorSection(title: "Shutters", samples: [
+            DecorSample(name: "Black", asset: "decor_black"),
+            DecorSample(name: "White", asset: "decor_white"),
+            DecorSample(name: "Blue", asset: "decor_blue"),
+    ]),
+    DecorSection(title: "Interior Paint", samples: [
+            DecorSample(name: "Agreeable Gray", asset: "decor_agreeable_gray"),
+    ]),
+    DecorSection(title: "Tiles", samples: [
+            DecorSample(name: "Obsidian", asset: "decor_obsidian"),
+            DecorSample(name: "Fuoritono Bianco", asset: "decor_fuoritono_bianco"),
+            DecorSample(name: "Storm Grey", asset: "decor_storm_grey"),
+            DecorSample(name: "Santorini", asset: "decor_santorini"),
+    ]),
+    DecorSection(title: "Flooring", samples: [
+            DecorSample(name: "Danbury", asset: "decor_danbury"),
+            DecorSample(name: "Belleville", asset: "decor_belleville"),
+    ]),
+    DecorSection(title: "Carpet", samples: [
+            DecorSample(name: "Shake It Up", asset: "decor_shake_it_up"),
+    ])
+]
+
+private let decorChart = DecorSample(name: "Whole chart", asset: "decor_chart")
+
+struct DecorView: View {
+    @State private var slides: GallerySlides?
+    private let all: [DecorSample] = [decorChart] + decorSections.flatMap(\.samples)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                MutedText(text: "Scroll down to see every sample. Tap one to see it full screen, pinch to zoom, and swipe to the next one. Colors on a screen can look different from the real material, so check the real sample before ordering.")
+                FieldCard {
+                    Text("Whole chart").font(.headline)
+                    Image(decorChart.asset)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                        .onTapGesture { open(decorChart) }
+                        .accessibilityLabel("The whole d\u{00E9}cor chart")
+                        .accessibilityAddTraits(.isButton)
+                }
+                ForEach(decorSections, id: \.title) { section in
+                    Text(section.title).font(.headline).padding(.top, 12)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ForEach(section.samples, id: \.asset) { sample in tile(sample) }
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .fullScreenCover(item: $slides) { slides in
+            QuickLookGallery(urls: slides.urls, start: slides.start) { self.slides = nil }
+                .ignoresSafeArea()
+        }
+    }
+
+    private func tile(_ sample: DecorSample) -> some View {
+        let upgrade = sample.name.hasSuffix("(Upgrade)")
+        let name = upgrade ? String(sample.name.dropLast("(Upgrade)".count)).trimmingCharacters(in: .whitespaces) : sample.name
+        return VStack(spacing: 6) {
+            Color.white
+                .frame(height: 190)
+                .overlay(Image(sample.asset).resizable().scaledToFit())
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            Text(name)
+                .font(InterFont.body(15, weight: .semibold, relative: .subheadline))
+                .multilineTextAlignment(.center)
+            if upgrade {
+                Text("Upgrade").font(.caption.weight(.semibold)).foregroundStyle(FieldColor.rust)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(8)
+        .background(FieldColor.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(FieldColor.line, lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture { open(sample) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens full screen")
+    }
+
+    private func open(_ sample: DecorSample) {
+        let urls = DecorFiles.urls(for: all)
+        guard urls.count == all.count else { return }
+        slides = GallerySlides(urls: urls, start: all.firstIndex(of: sample) ?? 0)
+    }
+}
+
+/// Apple's viewer needs files, so each sample is written once to the app's cache folder,
+/// named after the sample so the viewer's title reads like the chart.
+enum DecorFiles {
+    static func urls(for samples: [DecorSample]) -> [URL] {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let folder = caches.appendingPathComponent("Decor", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var urls: [URL] = []
+        for sample in samples {
+            let safe = sample.name.replacingOccurrences(of: "/", with: "-")
+            let url = folder.appendingPathComponent("\(safe).png")
+            if !FileManager.default.fileExists(atPath: url.path) {
+                guard let data = UIImage(named: sample.asset)?.pngData() else { continue }
+                try? data.write(to: url, options: .atomic)
+            }
+            urls.append(url)
+        }
+        return urls
+    }
+}

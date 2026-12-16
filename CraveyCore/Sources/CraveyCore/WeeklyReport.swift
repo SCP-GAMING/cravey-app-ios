@@ -6,16 +6,19 @@ public struct WeeklyReportJob: Codable, Equatable, Sendable, Identifiable {
     public var days: [String]
     public var lat: Double?
     public var lng: Double?
+    /// Keys of the work items finished this week. Empty means every item is listed.
+    public var done: [String]
     public var id: String { workOrder }
 
-    public init(workOrder: String = "", days: [String] = [], lat: Double? = nil, lng: Double? = nil) {
+    public init(workOrder: String = "", days: [String] = [], lat: Double? = nil, lng: Double? = nil, done: [String] = []) {
         self.workOrder = workOrder
         self.days = days
         self.lat = lat
         self.lng = lng
+        self.done = done
     }
 
-    enum CodingKeys: String, CodingKey { case workOrder, days, lat, lng }
+    enum CodingKeys: String, CodingKey { case workOrder, days, lat, lng, done }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -23,6 +26,7 @@ public struct WeeklyReportJob: Codable, Equatable, Sendable, Identifiable {
         days = (try? c.decode([String].self, forKey: .days)) ?? []
         lat = try? c.decodeIfPresent(Double.self, forKey: .lat)
         lng = try? c.decodeIfPresent(Double.self, forKey: .lng)
+        done = (try? c.decode([String].self, forKey: .done)) ?? []
     }
 }
 
@@ -87,6 +91,16 @@ public struct WeeklyReportFile: Codable, Equatable, Sendable {
         return next
     }
 
+    public func withDone(_ workOrder: String, _ done: [String]) -> WeeklyReportFile {
+        var next = self
+        var seen = Set<String>()
+        let clean = done.filter { seen.insert($0).inserted }
+        for index in next.jobs.indices where sameWorkOrder(next.jobs[index].workOrder, workOrder) {
+            next.jobs[index].done = clean
+        }
+        return next
+    }
+
     public func withPlace(_ workOrder: String, lat: Double, lng: Double) -> WeeklyReportFile {
         var next = self
         for index in next.jobs.indices where sameWorkOrder(next.jobs[index].workOrder, workOrder) {
@@ -112,6 +126,30 @@ public struct WeeklyReportFile: Codable, Equatable, Sendable {
 }
 
 public let weeklyNotesLimit = 4_000
+
+/// One work item on a job, keyed so a check survives edits to its wording.
+public struct ReportWorkItem: Equatable, Sendable, Identifiable {
+    public var key: String
+    public var text: String
+    public var id: String { key }
+    public init(key: String, text: String) {
+        self.key = key
+        self.text = text
+    }
+}
+
+/// The item's id, or its place in the list for items saved before ids existed.
+public func reportWorkKey(_ id: String, _ index: Int) -> String {
+    let trimmed = id.trimmingCharacters(in: .whitespaces)
+    return trimmed.isEmpty ? "#\(index)" : trimmed
+}
+
+/// Checked items only; with nothing checked (or nothing checked still there) every item counts.
+public func chosenWork(_ items: [ReportWorkItem], done: [String]) -> [ReportWorkItem] {
+    if done.isEmpty { return items }
+    let picked = items.filter { done.contains($0.key) }
+    return picked.isEmpty ? items : picked
+}
 
 /// Days in Monday-to-Friday order, no repeats, unknown values dropped.
 public func cleanReportDays(_ days: [String]) -> [String] {

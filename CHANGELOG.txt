@@ -39,6 +39,9 @@ Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlist
   it, the map, notes only when typed, then each job's receipts from that week with totals. Saved
   as "Weekly Report Dec 14 - Dec 18 2026.pdf" with Open, Share, Print and Save to phone. Each
   week is a small file in the app's private folder, the same format as Android.
+- The days sheet also lists the job's work items with check boxes. With nothing checked every
+  item goes on the report; check only the finished work and only that is printed, so work left
+  for a rewrite isn't reported as done.
 - Same as Android 1.22.3.
 
 Compiled and started on a GitHub Mac. Not yet tried on a real iPhone.

@@ -51,4 +51,14 @@ final class WeeklyReportTests: XCTestCase {
         XCTAssertNil(reportTechnicians([" ", ""]))
         XCTAssertEqual(reportTechnicians(["Sam", "Lee", "sam"]), "Techs: Sam, Lee")
     }
+
+    func testOnlyCheckedWorkIsListed() {
+        let items = [ReportWorkItem(key: "a", text: "Leak"), ReportWorkItem(key: "#1", text: "Door"), ReportWorkItem(key: "c", text: "Vent")]
+        XCTAssertEqual(chosenWork(items, done: []), items)
+        XCTAssertEqual(chosenWork(items, done: ["a", "c"]).map(\.text), ["Leak", "Vent"])
+        XCTAssertEqual(chosenWork(items, done: ["gone"]), items)
+        XCTAssertEqual(reportWorkKey(" ", 2), "#2")
+        let report = WeeklyReportFile(jobs: [WeeklyReportJob(workOrder: "A")]).withDone("A", ["a", "a"])
+        XCTAssertEqual(report.jobs.first?.done, ["a"])
+    }
 }

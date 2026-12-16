@@ -1019,10 +1019,12 @@ struct ReportRow: Identifiable, Equatable {
     var job: WeeklyReportJob
     var customer: String
     var place: String
-    var work: [String]
+    var items: [ReportWorkItem]
     var technicians: [String]
     var folder: URL?
     var id: String { job.workOrder }
+    /// The lines printed: checked items, or every item when none are checked.
+    var work: [String] { chosenWork(items, done: job.done).map { "\u{2022} " + $0.text } }
 }
 
 /// The weekly report pages, one small file per week in the app's private support folder
@@ -1108,8 +1110,8 @@ final class WeeklyReportStore: ObservableObject {
         model.notice = "Removed from this week's report."
     }
 
-    func setDays(_ workOrder: String, _ days: [String], model: AppModel) {
-        update(week) { $0.withDays(workOrder, days) }
+    func setJob(_ workOrder: String, days: [String], done: [String], model: AppModel) {
+        update(week) { $0.withDays(workOrder, days).withDone(workOrder, done) }
         refresh(model)
     }
 
@@ -1153,13 +1155,16 @@ final class WeeklyReportStore: ObservableObject {
                         update(week) { $0.withPlace(job.workOrder, lat: place.0, lng: place.1) }
                     }
                 }
-                let work: [String] = (draft?.problems ?? []).compactMap { problem in
+                let items: [ReportWorkItem] = (draft?.problems ?? []).enumerated().compactMap { index, problem in
                     let asked = problem.complaint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? problem.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                         : problem.complaint.trimmingCharacters(in: .whitespacesAndNewlines)
                     let fix = problem.solution.trimmingCharacters(in: .whitespacesAndNewlines)
                     if asked.isEmpty && fix.isEmpty { return nil }
-                    return "\u{2022} " + (fix.isEmpty ? asked : asked.isEmpty ? fix : "\(asked) \u{2014} \(fix)")
+                    return ReportWorkItem(
+                        key: reportWorkKey(problem.id, index),
+                        text: fix.isEmpty ? asked : asked.isEmpty ? fix : "\(asked) \u{2014} \(fix)"
+                    )
                 }
                 built.append(ReportRow(
                     number: index + 1,
@@ -1167,7 +1172,7 @@ final class WeeklyReportStore: ObservableObject {
                     customer: draft?.customerName.trimmingCharacters(in: .whitespaces) ?? "",
                     place: [draft?.customerAddress ?? "", draft?.cityState ?? ""]
                         .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", "),
-                    work: work,
+                    items: items,
                     technicians: [draft?.technician1 ?? "", draft?.technician2 ?? ""],
                     folder: folder
                 ))
@@ -1368,9 +1373,11 @@ struct WeeklyReportView: View {
             ReportDaysSheet(
                 workOrder: job.workOrder,
                 customer: weekly.rows.first { $0.job.workOrder == job.workOrder }?.customer ?? "",
-                picked: Set(job.days)
-            ) { days in
-                weekly.setDays(job.workOrder, days, model: model)
+                picked: Set(job.days),
+                items: weekly.rows.first { $0.job.workOrder == job.workOrder }?.items ?? [],
+                done: Set(job.done)
+            ) { days, done in
+                weekly.setJob(job.workOrder, days: days, done: done, model: model)
             } onRemove: {
                 weekly.remove(job.workOrder, model: model)
             }
@@ -1403,6 +1410,11 @@ struct WeeklyReportView: View {
                         Text(reportDaysLabel(job.days, long: true))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(job.days.isEmpty ? FieldColor.rust : FieldColor.navy)
+                        if let row, !row.items.isEmpty {
+                            let shown = chosenWork(row.items, done: job.done).count
+                            Text(shown == row.items.count ? "All \(row.items.count) work items listed" : "\(shown) of \(row.items.count) work items listed")
+                                .font(.caption).foregroundStyle(FieldColor.muted)
+                        }
                         if row != nil && (job.lat == nil || job.lng == nil) {
                             Text("Not on the map yet (address not found).").font(.caption).foregroundStyle(FieldColor.muted)
                         }
@@ -1421,15 +1433,20 @@ struct ReportDaysSheet: View {
     let workOrder: String
     let customer: String
     @State var picked: Set<String>
-    let onSave: ([String]) -> Void
+    let items: [ReportWorkItem]
+    @State var finished: Set<String>
+    let onSave: ([String], [String]) -> Void
     let onRemove: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var confirmRemove = false
 
-    init(workOrder: String, customer: String, picked: Set<String>, onSave: @escaping ([String]) -> Void, onRemove: @escaping () -> Void) {
+    init(workOrder: String, customer: String, picked: Set<String>, items: [ReportWorkItem], done: Set<String>,
+         onSave: @escaping ([String], [String]) -> Void, onRemove: @escaping () -> Void) {
         self.workOrder = workOrder
         self.customer = customer
         _picked = State(initialValue: picked)
+        self.items = items
+        _finished = State(initialValue: done.filter { key in items.contains { $0.key == key } })
         self.onSave = onSave
         self.onRemove = onRemove
     }
@@ -1459,6 +1476,34 @@ struct ReportDaysSheet: View {
                     Text("Tap every day this job was worked. A job that took more than one day can have several.")
                 }
                 Section {
+                    if items.isEmpty {
+                        Text("This job has no work items written yet.").foregroundStyle(FieldColor.muted)
+                    }
+                    ForEach(items) { item in
+                        Button {
+                            if finished.contains(item.key) { finished.remove(item.key) } else { finished.insert(item.key) }
+                        } label: {
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: finished.contains(item.key) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(FieldColor.navy)
+                                    .font(.title3)
+                                Text(item.text).foregroundStyle(FieldColor.ink)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 44)
+                        }
+                        .accessibilityValue(finished.contains(item.key) ? "Checked" : "Not checked")
+                    }
+                } header: {
+                    Text("Work done this week")
+                } footer: {
+                    if !items.isEmpty {
+                        Text(finished.isEmpty
+                             ? "Nothing checked, so every item goes on the report. Check only the work that was finished to leave the rest off."
+                             : "Only the \(finished.count) checked of \(items.count) items go on the report.")
+                    }
+                }
+                Section {
                     Button("Remove job from this report", role: .destructive) { confirmRemove = true }
                 }
             }
@@ -1468,7 +1513,7 @@ struct ReportDaysSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(PlanDay.allCases.map(\.rawValue).filter { picked.contains($0) })
+                        onSave(PlanDay.allCases.map(\.rawValue).filter { picked.contains($0) }, items.map(\.key).filter { finished.contains($0) })
                         dismiss()
                     }
                 }

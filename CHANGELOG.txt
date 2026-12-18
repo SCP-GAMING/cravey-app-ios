@@ -50,6 +50,10 @@ Status: builds in Xcode and runs on iPhone. 1.14.0 (44) is released as an unlist
   shows a HEAVY STOP tag and prints on the weekly report), and Create return job folder: a new
   job "Return1-<work order>" with the same customer, only the unfinished tasks, and copies of the
   photos and videos.
+- Rewrite photos. Each rewrite item has Add photos / Photos (n) with its pictures shown. The
+  picker puts job photos on the item with a tap (up to 6 per item) and has Take photo and Add
+  from phone; pictures taken or added there go into the job and onto that item. The Rewrite PDF
+  prints them in a REWRITE PHOTOS section, tagged ITEM 1, ITEM 2..., with the part and issue.
 - Setting a job to Completed without signatures reminds you to get the sign-off the same day.
 - Same as Android 1.22.3.
 

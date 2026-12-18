@@ -344,6 +344,7 @@ extension AppModel {
                         await MainActor.run {
                             updateDraft { draft in
                                 draft.reportPhotos = removeReportPhotos(draft.reportPhotos, names: [file.name])
+                                draft.rewrites = removeRewritePhotos(draft.rewrites, names: [file.name])
                                 draft.photoLabels = PhotoLabels.remove(draft.photoLabels, fileNames: [file.name])
                             }
                         }

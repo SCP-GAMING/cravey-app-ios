@@ -289,3 +289,43 @@ extension JobCodec {
         cleanedReceipts(try JSONDecoder().decode(ReceiptFile.self, from: data).entries)
     }
 }
+
+
+/// Photos per rewrite item on the Rewrite PDF.
+public let rewritePhotoLimit = 6
+
+/// Takes deleted or moved photos off every rewrite item.
+public func removeRewritePhotos(_ items: [RewriteItem], names: Set<String>) -> [RewriteItem] {
+    if names.isEmpty { return items }
+    return items.map { item in
+        var next = item
+        next.photos.removeAll { names.contains($0) }
+        return next
+    }
+}
+
+/// Adds photos to one item, no repeats, at most `rewritePhotoLimit`. Returns the list and how many didn't fit.
+public func addRewritePhotos(_ items: [RewriteItem], id: String, names: [String]) -> ([RewriteItem], Int) {
+    var left = 0
+    let next = items.map { item -> RewriteItem in
+        guard item.id == id else { return item }
+        var merged: [String] = []
+        for name in item.photos + names where !merged.contains(name) { merged.append(name) }
+        left = max(0, merged.count - rewritePhotoLimit)
+        var copy = item
+        copy.photos = Array(merged.prefix(rewritePhotoLimit))
+        return copy
+    }
+    return (next, left)
+}
+
+/// The rewrite photos as report photos: tag "ITEM 2", caption "part — issue".
+public func rewritePrintPhotos(_ items: [RewriteItem]) -> [ReportPhoto] {
+    items.enumerated().flatMap { index, item -> [ReportPhoto] in
+        let caption = [item.part, item.reason]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " \u{2014} ")
+        return item.photos.prefix(rewritePhotoLimit).map { ReportPhoto(fileName: $0, tag: "ITEM \(index + 1)", caption: caption) }
+    }
+}

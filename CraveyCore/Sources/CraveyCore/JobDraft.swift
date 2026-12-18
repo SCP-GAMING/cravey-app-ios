@@ -39,12 +39,26 @@ public struct RewriteItem: Codable, Equatable, Identifiable, Sendable {
     public var part: String
     public var reason: String
     public var details: String
+    /// Photo file names from this job's Photos folder, printed with this item on the Rewrite PDF.
+    public var photos: [String]
 
-    public init(id: String = "", part: String = "", reason: String = "", details: String = "") {
+    public init(id: String = "", part: String = "", reason: String = "", details: String = "", photos: [String] = []) {
         self.id = id
         self.part = part
         self.reason = reason
         self.details = details
+        self.photos = photos
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, part, reason, details, photos }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        part = try c.decodeIfPresent(String.self, forKey: .part) ?? ""
+        reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        details = try c.decodeIfPresent(String.self, forKey: .details) ?? ""
+        photos = (try? c.decodeIfPresent([String].self, forKey: .photos)) ?? []
     }
 
     public var hasText: Bool {

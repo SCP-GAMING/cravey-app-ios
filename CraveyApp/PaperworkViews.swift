@@ -1,4 +1,5 @@
 import CraveyCore
+import PhotosUI
 import SwiftUI
 
 struct WorkOrderView: View {
@@ -104,6 +105,7 @@ struct WorkOrderView: View {
 
 struct RewriteView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var photoItem: String?
 
     var body: some View {
         ScrollView {
@@ -122,6 +124,7 @@ struct RewriteView: View {
                         GrowingField(label: "Part/Material", text: rewriteText(item.id, \.part))
                         GrowingField(label: "Issue/Problem", text: rewriteText(item.id, \.reason))
                         GrowingField(label: "Details/Measurements/Notes", text: rewriteText(item.id, \.details))
+                        RewritePhotoStrip(item: item) { photoItem = item.id }
                     }
                 }
                 FieldButton(title: "Add another item", prominent: false, enabled: model.busy == nil) {
@@ -132,6 +135,9 @@ struct RewriteView: View {
             .padding(20)
         }
         .scrollContentBackground(.hidden)
+        .sheet(item: Binding(get: { photoItem.map(RewritePhotoTarget.init) }, set: { photoItem = $0?.id })) { target in
+            RewritePhotoPicker(itemID: target.id)
+        }
         .navigationTitle("Rewrite PDF")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(FieldColor.navy, for: .navigationBar)
@@ -267,5 +273,168 @@ struct GrowingField: View {
         .onDisappear {
             if dictation.isListening(fieldID) { dictation.finish() }
         }
+    }
+}
+
+
+struct RewritePhotoTarget: Identifiable {
+    let id: String
+}
+
+/// The photos on one rewrite item and the button that opens its picker.
+struct RewritePhotoStrip: View {
+    @EnvironmentObject private var model: AppModel
+    let item: RewriteItem
+    let onOpen: () -> Void
+
+    var body: some View {
+        let files = item.photos.compactMap { name in model.media.first { $0.kind == .photo && $0.name == name } }
+        if !files.isEmpty {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(files) { file in
+                    Color.clear
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay(FileThumb(url: file.url, kind: .photo))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        FieldButton(title: item.photos.isEmpty ? "Add photos" : "Photos (\(item.photos.count))", prominent: false, enabled: model.busy == nil, action: onOpen)
+    }
+}
+
+/// Photos for one rewrite item. Tapping a photo adds or removes it right away. Photos taken
+/// or added here go into the job and onto this item.
+private struct RewritePhotoPicker: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let itemID: String
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var camera: CameraPicker.Mode?
+    @State private var cameraAgain = false
+    /// Photo names before an add started; anything new after it goes on this item.
+    @State private var before: Set<String>?
+
+    private var item: RewriteItem? { model.draft.rewrites.first { $0.id == itemID } }
+    private var index: Int { (model.draft.rewrites.firstIndex { $0.id == itemID } ?? 0) + 1 }
+    private var photoNames: Set<String> { Set(model.media.filter { $0.kind == .photo }.map(\.name)) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    MutedText(text: "Tap photos to put them on this item. New photos you take or add here go on this item and into the job.")
+                    HStack(spacing: 8) {
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button("Take photo") {
+                                before = photoNames
+                                camera = .photo
+                            }
+                            .buttonStyle(OutlineButtonStyle())
+                        }
+                        PhotosPicker(selection: $pickerItems, maxSelectionCount: rewritePhotoLimit, matching: .images) {
+                            Text("Add from phone")
+                                .font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .foregroundStyle(FieldColor.navy)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(FieldColor.navy, lineWidth: 1.5))
+                        }
+                    }
+                    .disabled(model.busy != nil || (item?.photos.count ?? 0) >= rewritePhotoLimit)
+                    let photos = model.media.filter { $0.kind == .photo }
+                    if photos.isEmpty {
+                        MutedText(text: "No photos in this job yet. Take one above.")
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                        ForEach(photos) { file in
+                            let on = item?.photos.contains(file.name) ?? false
+                            Button { toggle(file.name, on: on) } label: {
+                                Color.clear
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .overlay(FileThumb(url: file.url, kind: .photo))
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(alignment: .topTrailing) {
+                                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                            .font(.title2)
+                                            .foregroundStyle(on ? FieldColor.navy : .white)
+                                            .padding(4)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(file.name)
+                            .accessibilityValue(on ? "On this item" : "Not on this item")
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle("Item \(index) photos (\(item?.photos.count ?? 0) of \(rewritePhotoLimit))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .onChange(of: pickerItems) { items in
+            guard !items.isEmpty else { return }
+            before = photoNames
+            Task {
+                model.busy = "Compressing photos\u{2026}"
+                var images: [UIImage] = []
+                for picked in items {
+                    if let data = try? await picked.loadTransferable(type: Data.self), let image = UIImage(data: data) { images.append(image) }
+                }
+                model.busy = nil
+                model.importImages(images, stamp: [], kind: .photo)
+                pickerItems = []
+            }
+        }
+        .onChange(of: model.media.map(\.name)) { _ in attachNew() }
+        .fullScreenCover(item: $camera, onDismiss: {
+            if cameraAgain && (item?.photos.count ?? 0) < rewritePhotoLimit {
+                cameraAgain = false
+                DispatchQueue.main.async { camera = .photo }
+            } else {
+                cameraAgain = false
+                model.endCameraRun()
+            }
+        }) { mode in
+            CameraPicker(mode: mode) { image in
+                let line = model.draft.workOrder.isEmpty ? "Work order" : model.draft.workOrder
+                model.importCameraPhoto(image, stamp: [line])
+                cameraAgain = true
+            } onVideo: { _ in }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func toggle(_ name: String, on: Bool) {
+        if on {
+            model.updateDraft { draft in
+                guard let i = draft.rewrites.firstIndex(where: { $0.id == itemID }) else { return }
+                draft.rewrites[i].photos.removeAll { $0 == name }
+            }
+        } else if (item?.photos.count ?? 0) >= rewritePhotoLimit {
+            model.notice = "Up to \(rewritePhotoLimit) photos per item."
+        } else {
+            attach([name])
+        }
+    }
+
+    private func attach(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        var over = 0
+        model.updateDraft { draft in
+            let result = addRewritePhotos(draft.rewrites, id: itemID, names: names)
+            draft.rewrites = result.0
+            over = result.1
+        }
+        if over > 0 { model.notice = "Up to \(rewritePhotoLimit) photos per item. The new photos are still saved in the job." }
+    }
+
+    private func attachNew() {
+        guard let start = before else { return }
+        let now = photoNames
+        let fresh = model.media.filter { $0.kind == .photo && !start.contains($0.name) }.map(\.name)
+        before = now
+        attach(fresh)
     }
 }

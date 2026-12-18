@@ -1023,6 +1023,7 @@ extension AppModel {
         if kind == .photo {
             updateDraft { draft in
                 draft.reportPhotos = removeReportPhotos(draft.reportPhotos, names: [name])
+                draft.rewrites = removeRewritePhotos(draft.rewrites, names: [name])
                 draft.photoLabels = PhotoLabels.remove(draft.photoLabels, fileNames: [name])
             }
         }

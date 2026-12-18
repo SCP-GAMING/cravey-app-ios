@@ -115,6 +115,7 @@ enum PdfDocuments {
                     showDivider: index != draft.rewrites.count - 1
                 )
             }
+            session.drawReportPhotos(rewritePrintPhotos(draft.rewrites), folder: folder, heading: "REWRITE PHOTOS", cleaned: false)
             session.drawCapturedSignatures(client: clientImage(folder), technician: technicianImage(folder))
             session.drawSignature(note: rewriteNote, signatureLabel: "Approved by", date: draft.reportDate)
         }
@@ -468,12 +469,12 @@ private final class PdfPainter {
         }
     }
 
-    func drawReportPhotos(_ photos: [ReportPhoto], folder: URL) {
-        let ready = cleanedReportPhotos(photos).filter {
+    func drawReportPhotos(_ photos: [ReportPhoto], folder: URL, heading: String = "PHOTOS", cleaned: Bool = true) {
+        let ready = (cleaned ? cleanedReportPhotos(photos) : photos).filter {
             FileManager.default.fileExists(atPath: folder.appendingPathComponent("Photos/\($0.fileName)").path)
         }
         if ready.isEmpty { return }
-        drawKicker("PHOTOS")
+        drawKicker(heading)
         let cell = (contentWidth() - 12) / 2
         let frameH = cell * 0.75
         var index = 0
